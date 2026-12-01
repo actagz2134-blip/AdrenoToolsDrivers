@@ -9,7 +9,9 @@ base_workdir="$(pwd)"
 ndkver="android-ndk-r27c"
 ndk="$workdir/$ndkver/toolchains/llvm/prebuilt/linux-x86_64/bin"
 sdkver="35"
-mesasrc="https://github.com"
+gh_host="https://github.com"
+gh_repo="whitebelyash/mesa-unified"
+mesasrc="$gh_host/$gh_repo"
 srcfolder="mesa"
 
 run_all(){
@@ -32,10 +34,10 @@ check_deps(){
 
 prepare_workdir(){
 	mkdir -p "$workdir" && cd "$_"
-	echo "Downloading NDK..."
-	curl -fL "https://google.com{ndkver}-linux.zip" -o "${ndkver}-linux.zip"
+	dl_host="https://google.com"
+	dl_path="android/repository/${ndkver}-linux.zip"
+	curl -fL "$dl_host/$dl_path" -o "${ndkver}-linux.zip"
 	unzip -q "${ndkver}-linux.zip"
-	echo "Cloning Mesa..."
 	git clone "$mesasrc" --depth=1 --no-single-branch "$srcfolder"
 	cd "$srcfolder"
 }
