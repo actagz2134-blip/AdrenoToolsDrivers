@@ -15,12 +15,16 @@ srcfolder="mesa"
 
 run_all(){
 	echo "====== Begin building TU V$BUILD_VERSION! ======"
-	echo "Using preinstalled NDK at: $ANDROID_NDK_LATEST_HOME"
 	check_deps
 	prepare_workdir
+	# 1. Standard Build (Adreno 6xx/7xx)
 	build_lib_for_android turnip/gen8 turnip "" ""
+	# 2. Sync Build (Adreno 6xx/7xx Smooth Frame Pacing)
 	build_lib_for_android turnip/gen8 turnip-sync "apply" ""
-	build_lib_for_android turnip/gen8 turnip-8elite "apply" "sysmem,noubwc"
+	# 3. 8 Elite High-FPS & Clarity Build (noubwc only + GMEM enabled)
+	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "noubwc"
+	# 4. 8 Elite Max-Stability Build (sysmem + noubwc for crash-prone games)
+	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "sysmem,noubwc"
 }
 
 check_deps(){
@@ -55,10 +59,14 @@ build_lib_for_android(){
 		done
 	fi
 
+	# Bake TU_DEBUG stability flags
 	if [[ -n "$4" ]]; then
-		echo "Forcing TU_DEBUG=$4 for 8 Elite..."
+		echo "Forcing TU_DEBUG=$4..."
 		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
 	fi
+
+	# Force 16x Anisotropic Filtering for crisp texture clarity
+	sed -i 's/sampler->max_anisotropy = .*/sampler->max_anisotropy = 16.0f;/g' src/freedreno/vulkan/tu_cmd_buffer.cc || true
 
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
 
@@ -111,6 +119,7 @@ EOF
 		--native-file "native.txt" \
 		--prefix "/tmp/turnip-$2" \
 		-Dbuildtype=release \
+		-Db_lto=true \
 		-Dstrip=true \
 		-Dplatforms=android \
 		-Dvideo-codecs= \
@@ -136,7 +145,7 @@ EOF
 {
   "schemaVersion": 1,
   "name": "Mainline $2 v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($2) for Adreno 8xx / 8 Elite",
+  "description": "Turnip Gen8 ($2) High-FPS & Clarity",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
