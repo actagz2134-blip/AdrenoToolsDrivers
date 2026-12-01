@@ -14,15 +14,15 @@ mesasrc="$gh_host/$gh_repo"
 srcfolder="mesa"
 
 run_all(){
-	echo "====== Begin building Compatible Anti-Flicker Turnip V$BUILD_VERSION! ======"
+	echo "====== Begin building Hair & Character Anti-Flicker Turnip V$BUILD_VERSION! ======"
 	check_deps
 	prepare_workdir
 	build_lib_for_android turnip/gen8 turnip "" ""
-	build_lib_for_android turnip/gen8 turnip-sync "apply" "flushall"
-	# 1. Anti-Flicker + High FPS (Safe flags)
-	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "noubwc,flushall"
-	# 2. Max Stability + Anti-Flicker (Kapag nag-flicker pa rin ang perf)
-	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "sysmem,noubwc,flushall"
+	build_lib_for_android turnip/gen8 turnip-sync "apply" "nolrz,noubwc"
+	# 1. Hair & Character Flicker Fix + High FPS (Inaayos ang buhok ni Trevor at ulo ni Franklin)
+	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "nolrz,noubwc,flushall"
+	# 2. Full Character + World Flicker Fix (Kung may kislap pa rin sa damit o anino)
+	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "sysmem,nolrz,noubwc,flushall"
 }
 
 check_deps(){
@@ -62,8 +62,8 @@ build_lib_for_android(){
 		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
 	fi
 
-	# 8x Anisotropy para sa malinaw na textures nang hindi nag-o-overload
-	sed -i 's/sampler->max_anisotropy = .*/sampler->max_anisotropy = 8.0f;/g' src/freedreno/vulkan/tu_cmd_buffer.cc || true
+	# Huwag i-force ang 16x anisotropy dahil nagdudulot ito ng z-fighting sa buhok at damo
+	# Hayaang ang laro ang magkontrol ng texture filtering
 
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
 
@@ -142,7 +142,7 @@ EOF
 {
   "schemaVersion": 1,
   "name": "Mainline $2 v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($2) High-FPS & Clarity",
+  "description": "Turnip Gen8 ($2) Hair & Character Flicker Fix",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
