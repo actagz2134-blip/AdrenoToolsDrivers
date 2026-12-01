@@ -117,7 +117,6 @@ EOF
 		--native-file "native.txt" \
 		--prefix "/tmp/turnip-$2" \
 		-Dbuildtype=release \
-		-Db_lto=true \
 		-Db_ndebug=true \
 		-Dstrip=true \
 		-Dplatforms=android \
