@@ -14,13 +14,13 @@ mesasrc="$gh_host/$gh_repo"
 srcfolder="mesa"
 
 run_all(){
-	echo "====== Begin building TU V$BUILD_VERSION! ======"
+	echo "====== Begin building Anti-Flicker Turnip V$BUILD_VERSION! ======"
 	check_deps
 	prepare_workdir
-	build_lib_for_android turnip/gen8 turnip "" ""
-	build_lib_for_android turnip/gen8 turnip-sync "apply" ""
-	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "noubwc"
-	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "sysmem,noubwc"
+	# 1. Zero-Flicker Fix: Pinipigilan ang shadow/texture/lighting flickering
+	build_lib_for_android turnip/gen8 turnip-8elite-noflicker "apply" "sysmem,noubwc,flushall"
+	# 2. Max Sync Fix: Gamitin ito kung may natitira pang artifact o kislap sa tubig/ilaw
+	build_lib_for_android turnip/gen8 turnip-8elite-maxsync "apply" "sysmem,noubwc,flushall,sync"
 }
 
 check_deps(){
@@ -60,7 +60,11 @@ build_lib_for_android(){
 		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
 	fi
 
-	sed -i 's/sampler->max_anisotropy = .*/sampler->max_anisotropy = 16.0f;/g' src/freedreno/vulkan/tu_cmd_buffer.cc || true
+	# I-disable ang UBO optimization para hindi mag-glitch ang mga ilaw at anino
+	sed -i 's/os_get_option("IR3_SHADER_DEBUG")/"nouboopt"/g' src/freedreno/ir3/ir3_compiler.c || true
+
+	# 4x Anisotropy para sa malinis na textures nang hindi nag-o-overload ang memory
+	sed -i 's/sampler->max_anisotropy = .*/sampler->max_anisotropy = 4.0f;/g' src/freedreno/vulkan/tu_cmd_buffer.cc || true
 
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
 
@@ -90,7 +94,7 @@ pkg-config = ['env', 'PKG_CONFIG_LIBDIR=$ndk/pkg-config', '/usr/bin/pkg-config']
 [host_machine]
 system = 'android'
 cpu_family = 'aarch64'
-cpu = 'armv8'
+cpu = 'armv9-a'
 endian = 'little'
 EOF
 
@@ -113,6 +117,8 @@ EOF
 		--native-file "native.txt" \
 		--prefix "/tmp/turnip-$2" \
 		-Dbuildtype=release \
+		-Db_lto=true \
+		-Db_ndebug=true \
 		-Dstrip=true \
 		-Dplatforms=android \
 		-Dvideo-codecs= \
@@ -124,8 +130,8 @@ EOF
 		-Dfreedreno-kmds=kgsl \
 		-Degl=disabled \
 		-Dandroid-libbacktrace=disabled \
-		-Dc_args="-O3 -march=armv8.2-a+dotprod+fp16" \
-		-Dcpp_args="-O3 -march=armv8.2-a+dotprod+fp16"
+		-Dc_args="-O3 -march=armv9-a+fp16+dotprod+i8mm -mtune=cortex-x4" \
+		-Dcpp_args="-O3 -march=armv9-a+fp16+dotprod+i8mm -mtune=cortex-x4"
 
 	ninja -C build-android-aarch64 install
 
@@ -137,8 +143,8 @@ EOF
 	cat <<EOF >"meta.json"
 {
   "schemaVersion": 1,
-  "name": "Mainline $2 v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($2) High-FPS & Clarity",
+  "name": "Turnip $2 v$BUILD_VERSION",
+  "description": "Adreno 830 Anti-Flicker & Stable Driver",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
