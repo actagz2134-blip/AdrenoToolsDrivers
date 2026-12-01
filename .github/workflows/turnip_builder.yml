@@ -58,3 +58,5 @@ jobs:
         files: |
            /tmp/mainline-turnip-V${{ inputs.version }}.zip
            /tmp/mainline-turnip-sync-V${{ inputs.version }}.zip
+           /tmp/mainline-turnip-8elite-V${{ inputs.version }}.zip
+           
