@@ -14,15 +14,15 @@ mesasrc="$gh_host/$gh_repo"
 srcfolder="mesa"
 
 run_all(){
-	echo "====== Begin building Hair & Character Anti-Flicker Turnip V$BUILD_VERSION! ======"
+	echo "====== Begin building Extreme-Smooth Turnip V$BUILD_VERSION! ======"
 	check_deps
 	prepare_workdir
 	build_lib_for_android turnip/gen8 turnip "" ""
-	build_lib_for_android turnip/gen8 turnip-sync "apply" "nolrz,noubwc"
-	# 1. Hair & Character Flicker Fix + High FPS (Inaayos ang buhok ni Trevor at ulo ni Franklin)
-	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "nolrz,noubwc,flushall"
-	# 2. Full Character + World Flicker Fix (Kung may kislap pa rin sa damit o anino)
-	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "sysmem,nolrz,noubwc,flushall"
+	build_lib_for_android turnip/gen8 turnip-sync "apply" "gmem,noconform"
+	# 1. EXTREME SMOOTH (Zero Driver Overhead): Pinakamataas na posibleng FPS sa Turnip
+	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "gmem,noconform,noautotune"
+	# 2. EXTREME SAFE (Kung may visual artifact sa UBWC): Pinakamabilis na noubwc variant
+	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "noubwc,noconform,noautotune"
 }
 
 check_deps(){
@@ -62,8 +62,8 @@ build_lib_for_android(){
 		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
 	fi
 
-	# Huwag i-force ang 16x anisotropy dahil nagdudulot ito ng z-fighting sa buhok at damo
-	# Hayaang ang laro ang magkontrol ng texture filtering
+	# Alisin ang forced Anisotropic Filtering (hayaan ang laro ang magkontrol para zero bandwidth penalty)
+	# Walang sed command dito = 100% native game texture speed
 
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
 
@@ -128,8 +128,8 @@ EOF
 		-Dfreedreno-kmds=kgsl \
 		-Degl=disabled \
 		-Dandroid-libbacktrace=disabled \
-		-Dc_args="-O3 -march=armv8.2-a+dotprod+fp16" \
-		-Dcpp_args="-O3 -march=armv8.2-a+dotprod+fp16"
+		-Dc_args="-Ofast -march=armv8.2-a+dotprod+fp16+rcpc -fomit-frame-pointer -fno-math-errno" \
+		-Dcpp_args="-Ofast -march=armv8.2-a+dotprod+fp16+rcpc -fomit-frame-pointer -fno-math-errno"
 
 	ninja -C build-android-aarch64 install
 
@@ -142,7 +142,7 @@ EOF
 {
   "schemaVersion": 1,
   "name": "Mainline $2 v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($2) Hair & Character Flicker Fix",
+  "description": "Turnip Gen8 ($2) Extreme Zero-Overhead FPS",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
