@@ -10,23 +10,23 @@ base_workdir="$(pwd)"
 magiskdir="$workdir/turnip_module"
 ndkver="android-ndk-r29"
 ndk="$workdir/$ndkver/toolchains/llvm/prebuilt/linux-x86_64/bin"
-sdkver="34"
+sdkver="36"
 mesasrc="https://github.com/whitebelyash/mesa-unified"
 srcfolder="mesa"
 
 clear
 
-#There are 4 functions here, simply comment to disable.
-#You can insert your own function and make a pull request.
 run_all(){
 	echo "====== Begin building TU V$BUILD_VERSION! ======"
 	echo "Current directory: $base_workdir"
 	check_deps
 	prepare_workdir
-	# This has path slash in the branch name and thus needs some workarounds
-	build_lib_for_android turnip/gen8 turnip
-	build_lib_for_android turnip/gen8 turnip-sync apply
-	#build_lib_for_android gen8-yuck
+	# 1. Standard Mainline Build
+	build_lib_for_android turnip/gen8 turnip "" ""
+	# 2. Sync Patched Build
+	build_lib_for_android turnip/gen8 turnip-sync "apply" ""
+	# 3. Snapdragon 8 Elite Stability Build (Baked-in sysmem + noubwc)
+	build_lib_for_android turnip/gen8 turnip-8elite "apply" "sysmem,noubwc"
 }
 
 check_deps(){
@@ -73,19 +73,29 @@ apply_patch() {
     	git apply $1
 }
 
-# $1 - real branch, $2 - escaped branch name
+# $1 - real branch, $2 - escaped branch name, $3 - apply patches, $4 - forced TU_DEBUG flags
 build_lib_for_android(){
-	echo "==== Building Mesa on $1 branch ===="
+	echo "==== Building Mesa on $1 branch ($2) ===="
+	git reset --hard
 	git checkout --force origin/$1
+	rm -rf build-android-aarch64
+
 	if [[ "$3" == "apply" ]]; then
 		echo "Applying patches"
 		for patch in $base_workdir/patches/*; do
 			apply_patch $patch
 		done
 	fi
+
+	# Bake TU_DEBUG flags directly into the driver for 8 Elite stability
+	if [[ -n "$4" ]]; then
+		echo "Forcing TU_DEBUG=$4 for Snapdragon 8 Elite stability..."
+		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
+	fi
+
 	echo "Pushing TU_VERSION..."
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
-	#Workaround for using Clang as c compiler instead of GCC
+
 	mkdir -p "$workdir/bin"
 	ln -sf "$ndk/clang" "$workdir/bin/cc"
 	ln -sf "$ndk/clang++" "$workdir/bin/c++"
@@ -146,8 +156,9 @@ EOF
 			-Dvulkan-beta=true \
 			-Dfreedreno-kmds=kgsl \
 			-Degl=disabled \
-			-Dplatform-sdk-version=36 \
 			-Dandroid-libbacktrace=disabled \
+			-Dc_args="-O3 -march=armv8.2-a+dotprod+fp16" \
+			-Dcpp_args="-O3 -march=armv8.2-a+dotprod+fp16" \
 			--reconfigure
 
 	echo "Compiling build files ..." $'\n'
@@ -161,9 +172,9 @@ EOF
 	cat <<EOF >"meta.json"
 {
   "schemaVersion": 1,
-  "name": "Mainline Turnip v$BUILD_VERSION",
-  "description": "Upstream Turnip driver with some hacks. Built from $1 branch",
-  "author": "whitebelyash",
+  "name": "Mainline $2 v$BUILD_VERSION",
+  "description": "Turnip Gen8 ($2) for Adreno 8xx / 8 Elite. Built from $1 branch",
+  "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
   "driverVersion": "Vulkan 1.4.335",
