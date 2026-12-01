@@ -6,8 +6,7 @@ nocolor='\033[0m'
 deps="git meson ninja patchelf unzip curl pip flex bison zip glslang glslangValidator"
 workdir="$(pwd)/turnip_workdir"
 base_workdir="$(pwd)"
-ndkver="android-ndk-r27c"
-ndk="$workdir/$ndkver/toolchains/llvm/prebuilt/linux-x86_64/bin"
+ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 sdkver="35"
 gh_host="https://github.com"
 gh_repo="whitebelyash/mesa-unified"
@@ -16,6 +15,7 @@ srcfolder="mesa"
 
 run_all(){
 	echo "====== Begin building TU V$BUILD_VERSION! ======"
+	echo "Using preinstalled NDK at: $ANDROID_NDK_LATEST_HOME"
 	check_deps
 	prepare_workdir
 	build_lib_for_android turnip/gen8 turnip "" ""
@@ -34,10 +34,6 @@ check_deps(){
 
 prepare_workdir(){
 	mkdir -p "$workdir" && cd "$_"
-	dl_host="https://google.com"
-	dl_path="android/repository/${ndkver}-linux.zip"
-	curl -fL "$dl_host/$dl_path" -o "${ndkver}-linux.zip"
-	unzip -q "${ndkver}-linux.zip"
 	git clone "$mesasrc" --depth=1 --no-single-branch "$srcfolder"
 	cd "$srcfolder"
 }
@@ -127,7 +123,7 @@ EOF
 		-Degl=disabled \
 		-Dandroid-libbacktrace=disabled \
 		-Dc_args="-O3 -march=armv8.2-a+dotprod+fp16" \
-		-Dcpp_args="-O3 -march=armv8.2-a+dotprod+fp16" || (cat build-android-aarch64/meson-logs/meson-log.txt && exit 1)
+		-Dcpp_args="-O3 -march=armv8.2-a+dotprod+fp16"
 
 	ninja -C build-android-aarch64 install
 
