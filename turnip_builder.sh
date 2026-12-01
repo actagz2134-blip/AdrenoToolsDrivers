@@ -10,8 +10,8 @@ base_workdir="$(pwd)"
 magiskdir="$workdir/turnip_module"
 ndkver="android-ndk-r29"
 ndk="$workdir/$ndkver/toolchains/llvm/prebuilt/linux-x86_64/bin"
-sdkver="36"
-mesasrc="https://github.com/whitebelyash/mesa-unified"
+sdkver="35"
+mesasrc="https://github.com"
 srcfolder="mesa"
 
 clear
@@ -55,7 +55,7 @@ prepare_workdir(){
 		mkdir -p "$workdir" && cd "$_"
 
 	echo "Downloading android-ndk from google server ..." $'\n'
-		curl https://dl.google.com/android/repository/"$ndkver"-linux.zip --output "$ndkver"-linux.zip &> /dev/null
+		curl https://google.com"$ndkver"-linux.zip --output "$ndkver"-linux.zip &> /dev/null
 	echo "Exracting android-ndk ..." $'\n'
 		unzip "$ndkver"-linux.zip &> /dev/null
 
@@ -158,8 +158,7 @@ EOF
 			-Degl=disabled \
 			-Dandroid-libbacktrace=disabled \
 			-Dc_args="-O3 -march=armv8.2-a+dotprod+fp16" \
-			-Dcpp_args="-O3 -march=armv8.2-a+dotprod+fp16" \
-			--reconfigure
+			-Dcpp_args="-O3 -march=armv8.2-a+dotprod+fp16"
 
 	echo "Compiling build files ..." $'\n'
 		ninja -C build-android-aarch64 install
