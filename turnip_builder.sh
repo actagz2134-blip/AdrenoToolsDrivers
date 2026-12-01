@@ -20,7 +20,7 @@ run_all(){
 	build_lib_for_android turnip/gen8 turnip "" ""
 	build_lib_for_android turnip/gen8 turnip-sync "apply" "noconform"
 	# 1. UI + COMBAT SMOOTH (nobin,noconform): Pinipigilan ang pagbagsak ng FPS sa Map at Weapon Wheel
-	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "nobin,noconform"
+	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "sysmem,noconform"
 	# 2. BACKUP (v50 Combat Smooth)
 	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "noconform"
 }
@@ -125,8 +125,8 @@ EOF
 		-Dfreedreno-kmds=kgsl \
 		-Degl=disabled \
 		-Dandroid-libbacktrace=disabled \
-		-Dc_args="-O3 -march=armv8.2-a+dotprod+fp16+rcpc -ffast-math -fno-math-errno" \
-		-Dcpp_args="-O3 -march=armv8.2-a+dotprod+fp16+rcpc -ffast-math -fno-math-errno"
+		-Dc_args="-O3 -march=armv8.6-a+dotprod+fp16+rcpc -ffast-math -fno-math-errno" \
+		-Dcpp_args="-O3 -march=armv8.6-a+dotprod+fp16+rcpc -ffast-math -fno-math-errno"
 
 	ninja -C build-android-aarch64 install
 
