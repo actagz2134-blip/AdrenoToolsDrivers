@@ -14,15 +14,15 @@ mesasrc="$gh_host/$gh_repo"
 srcfolder="mesa"
 
 run_all(){
-	echo "====== Begin building Combat & Particle Optimized Turnip V$BUILD_VERSION! ======"
+	echo "====== Begin building UI & Combat Smooth Turnip V$BUILD_VERSION! ======"
 	check_deps
 	prepare_workdir
 	build_lib_for_android turnip/gen8 turnip "" ""
 	build_lib_for_android turnip/gen8 turnip-sync "apply" "noconform"
-	# 1. COMBAT SMOOTH (Auto-Tiling + UBWC): Walang FPS drop sa putukan, usok, at pagsabog
-	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "noconform"
-	# 2. COMBAT SAFE (Auto-Tiling + noubwc): Kung may glitch sa UBWC, smooth pa rin sa putukan
-	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "noubwc,noconform"
+	# 1. UI + COMBAT SMOOTH (nobin,noconform): Instant ang pagbukas ng mapa at weapon wheel + smooth barilan
+	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "nobin,noconform"
+	# 2. BACKUP (v50 Combat Smooth): Kung mas mataas ang FPS sa v50
+	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "noconform"
 }
 
 check_deps(){
@@ -139,7 +139,7 @@ EOF
 {
   "schemaVersion": 1,
   "name": "Mainline $2 v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($2) Combat & Particle Smooth",
+  "description": "Turnip Gen8 ($2) UI & Combat Smooth",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
