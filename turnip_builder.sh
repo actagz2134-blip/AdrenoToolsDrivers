@@ -12,6 +12,7 @@ ndkver="android-ndk-r29"
 ndk="$workdir/$ndkver/toolchains/llvm/prebuilt/linux-x86_64/bin"
 sdkver="35"
 mesasrc="https://github.com"
+
 srcfolder="mesa"
 
 clear
