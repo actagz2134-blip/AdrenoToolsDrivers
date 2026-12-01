@@ -19,9 +19,9 @@ run_all(){
 	prepare_workdir
 	build_lib_for_android turnip/gen8 turnip "" ""
 	build_lib_for_android turnip/gen8 turnip-sync "apply" "noconform"
-	# 1. UI + COMBAT SMOOTH (nobin,noconform): Instant ang pagbukas ng mapa at weapon wheel + smooth barilan
+	# 1. UI + COMBAT SMOOTH (nobin,noconform): Pinipigilan ang pagbagsak ng FPS sa Map at Weapon Wheel
 	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "nobin,noconform"
-	# 2. BACKUP (v50 Combat Smooth): Kung mas mataas ang FPS sa v50
+	# 2. BACKUP (v50 Combat Smooth)
 	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "noconform"
 }
 
