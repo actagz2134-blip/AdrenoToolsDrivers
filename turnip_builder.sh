@@ -17,10 +17,11 @@ run_all(){
 	echo "====== Begin building Anti-Flicker Turnip V$BUILD_VERSION! ======"
 	check_deps
 	prepare_workdir
-	# 1. Zero-Flicker Fix: Pinipigilan ang shadow/texture/lighting flickering
-	build_lib_for_android turnip/gen8 turnip-8elite-noflicker "apply" "sysmem,noubwc,flushall"
-	# 2. Max Sync Fix: Gamitin ito kung may natitira pang artifact o kislap sa tubig/ilaw
-	build_lib_for_android turnip/gen8 turnip-8elite-maxsync "apply" "sysmem,noubwc,flushall,sync"
+	# Ginamit ang lumang pangalan para tugma sa GitHub Release uploader, pero naka-anti-flicker na ito
+	build_lib_for_android turnip/gen8 turnip "" "sysmem,noubwc"
+	build_lib_for_android turnip/gen8 turnip-sync "apply" "sysmem,noubwc,flushall,sync"
+	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "sysmem,noubwc,flushall"
+	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "sysmem,noubwc,flushall,sync"
 }
 
 check_deps(){
@@ -60,10 +61,10 @@ build_lib_for_android(){
 		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
 	fi
 
-	# I-disable ang UBO optimization para hindi mag-glitch ang mga ilaw at anino
+	# Anti-flicker para sa ilaw at anino
 	sed -i 's/os_get_option("IR3_SHADER_DEBUG")/"nouboopt"/g' src/freedreno/ir3/ir3_compiler.c || true
 
-	# 4x Anisotropy para sa malinis na textures nang hindi nag-o-overload ang memory
+	# 4x Anisotropy para sa malinis na textures at mataas na FPS
 	sed -i 's/sampler->max_anisotropy = .*/sampler->max_anisotropy = 4.0f;/g' src/freedreno/vulkan/tu_cmd_buffer.cc || true
 
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
@@ -142,7 +143,7 @@ EOF
 	cat <<EOF >"meta.json"
 {
   "schemaVersion": 1,
-  "name": "Turnip $2 v$BUILD_VERSION",
+  "name": "Mainline $2 v$BUILD_VERSION",
   "description": "Adreno 830 Anti-Flicker & Stable Driver",
   "author": "actagz2134-blip",
   "packageVersion": "1",
