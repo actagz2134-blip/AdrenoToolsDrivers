@@ -28,6 +28,13 @@ jobs:
             python3-mako python3-yaml python3-pip glslang-tools bison flex \
             libdrm-dev libx11-dev libxrandr-dev libwayland-dev libzstd-dev
 
+      - name: Upgrade Meson (Fix for version >= 1.4.0)
+        run: |
+          # I-install ang pinakabagong Meson sa pamamagitan ng pip
+          python3 -m pip install --upgrade pip
+          sudo pip3 install --break-system-packages --quiet meson
+          meson --version # Para makita sa log kung anong bersyon na
+
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
