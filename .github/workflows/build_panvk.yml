@@ -1,1 +1,64 @@
+name: Build Mali PanVK Driver (Stable)
 
+on:
+  workflow_dispatch:
+    inputs:
+      build_version:
+        description: 'Driver Version (e.g., 1.0)'
+        required: true
+        default: '1.0'
+      build_profile:
+        description: 'Build Profile (generic, g710-v10-csf, etc.)'
+        required: true
+        default: 'generic'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360 # Nagbibigay ng 6 na oras na limitasyon dahil mabigat ang build
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git meson ninja-build patchelf unzip wget zip ccache \
+            python3-mako python3-yaml python3-pip glslang-tools bison flex \
+            libdrm-dev libx11-dev libxrandr-dev libwayland-dev libzstd-dev
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-panvk-${{ github.event.inputs.build_profile }}
+          max-size: 2G
+
+      # Caching the NDK and Mesa workdir to save massive amounts of time on re-runs
+      - name: Cache PanVK Workdir (NDK & Mesa)
+        uses: actions/cache@v4
+        with:
+          path: panvk_stable_workdir
+          key: ${{ runner.os }}-panvk-workdir-v1
+
+      - name: Run PanVK Stable Build Script
+        env:
+          BUILD_VERSION: ${{ github.event.inputs.build_version }}
+          BUILD_PROFILE: ${{ github.event.inputs.build_profile }}
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+        run: |
+          # Siguraduhing naka-set ang tamang permissions
+          chmod +x build_panvk_stable.sh
+          
+          # I-export ang ccache para magamit ng compiler
+          export PATH="/usr/lib/ccache:$PATH"
+          
+          # Patakbuhin ang build script
+          ./build_panvk_stable.sh
+
+      - name: Upload Compiled Driver ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mali-PanVK-Driver-v${{ github.event.inputs.build_version }}-${{ github.event.inputs.build_profile }}
+          path: out/*.zip
+          retention-days: 7
