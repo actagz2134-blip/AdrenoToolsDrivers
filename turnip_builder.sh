@@ -14,14 +14,14 @@ mesasrc="$gh_host/$gh_repo"
 srcfolder="mesa"
 
 run_all(){
-	echo "====== Begin building UI & Combat Smooth Turnip V$BUILD_VERSION! ======"
+	echo "====== Begin building GTA V City & Explosion Smooth Turnip V$BUILD_VERSION! ======"
 	check_deps
 	prepare_workdir
-	build_lib_for_android turnip/gen8 turnip "" ""
-	build_lib_for_android turnip/gen8 turnip-sync "apply" "noconform"
-	# 1. UI + COMBAT SMOOTH (nobin,noconform): Pinipigilan ang pagbagsak ng FPS sa Map at Weapon Wheel
+	# 1. GTA V ULTIMATE (sysmem,noconform,noubwc): Smooth sa City + Walang lag sa Explosions/Particles
+	build_lib_for_android turnip/gen8 turnip-8elite-gtav "apply" "sysmem,noconform,noubwc"
+	# 2. CITY SMOOTH (sysmem,noconform): Mas mataas na bandwidth kung naka-low na ang particles sa settings.xml
 	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "sysmem,noconform"
-	# 2. BACKUP (v50 Combat Smooth)
+	# 3. SAFE BACKUP: Standard mode kung sakaling may glitch sa ibang laro
 	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "noconform"
 }
 
@@ -53,13 +53,16 @@ build_lib_for_android(){
 
 	if [[ "$3" == "apply" ]]; then
 		for patch in "$base_workdir"/patches/*; do
-			apply_patch "$patch"
+			if [ -f "$patch" ]; then
+				apply_patch "$patch"
+			fi
 		done
 	fi
 
 	if [[ -n "$4" ]]; then
 		echo "Forcing TU_DEBUG=$4..."
 		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
+		sed -i "s/debug_get_option(\"TU_DEBUG\"/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
 	fi
 
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
@@ -138,8 +141,8 @@ EOF
 	cat <<EOF >"meta.json"
 {
   "schemaVersion": 1,
-  "name": "Mainline $2 v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($2) UI & Combat Smooth",
+  "name": "GTA-V Custom $2 v$BUILD_VERSION",
+  "description": "Turnip Gen8 ($2) City & Explosion Smooth",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
