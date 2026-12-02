@@ -8,9 +8,9 @@ on:
         required: true
         default: '1.0'
       build_profile:
-        description: 'Build Profile (generic, g710-v10-csf, etc.)'
+        description: 'Build Profile (g610-v10-csf for Dimensity 9000)'
         required: true
-        default: 'generic'
+        default: 'g610-v10-csf'
 
 jobs:
   build:
