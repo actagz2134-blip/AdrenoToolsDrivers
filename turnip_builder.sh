@@ -17,11 +17,14 @@ run_all(){
 	echo "====== Begin building GTA V APK Explosion & City Fix V$BUILD_VERSION! ======"
 	check_deps
 	prepare_workdir
-	# 1. APK EXPLOSION FIX (sysmem,noconform,nomultisample,noearlyz): Pinapagaan ang transparent fire/smoke particles
-	build_lib_for_android turnip/gen8 turnip-8elite-apkfix "apply" "sysmem,noconform,nomultisample,noearlyz"
-	# 2. APK CITY + NOUBWC: Kung may visual glitch sa nomultisample, ito ang gamitin
-	build_lib_for_android turnip/gen8 turnip-8elite-gtav "apply" "sysmem,noconform,noubwc"
+	build_lib_for_android turnip/gen8 turnip "" ""
+	build_lib_for_android turnip/gen8 turnip-sync "apply" "noconform"
+	# 1. APK EXPLOSION + CITY FIX: Gamit ang dating filename para ma-upload sa Release
+	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "sysmem,noconform,nomultisample,noearlyz"
+	# 2. BACKUP (City + noubwc):
+	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "sysmem,noconform,noubwc"
 }
+
 
 check_deps(){
 	for deps_chk in $deps; do
