@@ -14,42 +14,39 @@ jobs:
     env:
       BUILD_VERSION: ${{ inputs.version }}
     steps:
-    - name: Checkout repo
-      uses: actions/checkout@v3
+      - name: Checkout repo
+        uses: actions/checkout@v3
 
-    - name: Prepare environment
-      run: |
-        sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
-        sudo apt update
-        sudo apt install build-essential flex bison glslang-tools
-        sudo apt install meson-1.5 
+      - name: Prepare environment
+        run: |
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt update
+          sudo apt install build-essential flex bison glslang-tools
+          sudo apt install meson-1.5
 
-    - name: Execute build script
-      run: bash ./turnip_builder.sh
+      - name: Execute build script
+        run: bash ./turnip_builder.sh
 
-    - name: Release "turnip"
-      uses: softprops/action-gh-release@v1
-      with:
-        body: |
-          Mainline Turnip Vulkan V${{ inputs.version }}
-          Built from: https://github.com (turnip/gen8 branch).
-          
-          Supported GPUs:
-          * Adreno 8XX Family: 840, 830, 829, 825, 810
-          * Adreno 7XX Family: any GPU supported by upstream Turnip
-          * Adreno 6XX Family: any GPU supported by upstream Turnip
-          
-          Variants included:
-          * turnip-8elite-perf: High-FPS & 16x Anisotropic Clarity (noubwc)
-          * turnip-8elite-safe: Max Stability for crash-prone games (sysmem,noubwc)
-          * turnip-sync: Smooth frame pacing for Adreno 6xx/7xx
-          * turnip: Standard upstream build
+      - name: Release "turnip"
+        uses: softprops/action-gh-release@v1
+        with:
+          body: |
+            Mainline Turnip Vulkan V${{ inputs.version }}
+            Built from: https://github.com (turnip/gen8 branch).
 
-        tag_name: tu_v${{ inputs.version }}
-        name: Mainline Turnip v${{ inputs.version }}
-        files: |
-           /tmp/mainline-turnip-V${{ inputs.version }}.zip
-           /tmp/mainline-turnip-sync-V${{ inputs.version }}.zip
-           /tmp/mainline-turnip-8elite-perf-V${{ inputs.version }}.zip
-           /tmp/mainline-turnip-8elite-safe-V${{ inputs.version }}.zip
-           
+            Supported GPUs:
+            * Adreno 8XX Family: 840, 830, 829, 825, 810
+            * Adreno 7XX Family: any GPU supported by upstream Turnip
+            * Adreno 6XX Family: any GPU supported by upstream Turnip
+
+            Variants included:
+            * 8elite-clean: Stock GMEM/UBWC build with 2GB shader cache
+            * 8elite-noconform: Relaxed conformance for gaming performance
+            * 8elite-compat: Compatibility fallback (sysmem,noconform,noubwc)
+
+          tag_name: tu_v${{ inputs.version }}
+          name: Mainline Turnip v${{ inputs.version }}
+          files: |
+            /tmp/mainline-turnip-8elite-clean-V${{ inputs.version }}.zip
+            /tmp/mainline-turnip-8elite-noconform-V${{ inputs.version }}.zip
+            /tmp/mainline-turnip-8elite-compat-V${{ inputs.version }}.zip
