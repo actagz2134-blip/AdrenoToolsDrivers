@@ -113,10 +113,22 @@ build_lib_for_android() {
 	# Force TU_DEBUG (may verification na talagang na-apply)
 	if [[ -n "$forced_debug" ]]; then
 		echo "Forcing TU_DEBUG=$forced_debug ..."
-		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$forced_debug\"/g" src/freedreno/vulkan/tu_device.cc
-		if ! grep -q "\"$forced_debug\"" src/freedreno/vulkan/tu_device.cc; then
-			echo -e "${red} TU_DEBUG override failed to apply (source changed?) ${nocolor}"
-			exit 1
+		echo "--- Where TU_DEBUG is read in this source: ---"
+		grep -rn "TU_DEBUG" src/freedreno/vulkan || true
+		echo "----------------------------------------------"
+		local files
+		files="$(grep -rlE '(os_get_option|getenv)\("TU_DEBUG"\)' src/freedreno/vulkan || true)"
+		if [[ -z "$files" ]]; then
+			echo -e "${red} TU_DEBUG override pattern not found in this source. Skipping variant '$name'. ${nocolor}"
+			echo "Check the grep output above, and share it if you want the script adjusted."
+			return 0
+		fi
+		for f in $files; do
+			sed -i -E "s/(os_get_option|getenv)\(\"TU_DEBUG\"\)/\"$forced_debug\"/g" "$f"
+		done
+		if grep -rqE '(os_get_option|getenv)\("TU_DEBUG"\)' src/freedreno/vulkan; then
+			echo -e "${red} Some TU_DEBUG reads were not replaced. Skipping variant '$name'. ${nocolor}"
+			return 0
 		fi
 	fi
 
