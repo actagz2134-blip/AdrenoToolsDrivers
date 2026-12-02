@@ -24,18 +24,15 @@ jobs:
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          # ALISIN ang 'meson' dito para hindi ma-install ang lumang bersyon
           sudo apt-get install -y git ninja-build patchelf unzip wget zip ccache \
             python3-mako python3-yaml python3-pip glslang-tools bison flex \
-            libdrm-dev libx11-dev libxrandr-dev libwayland-dev libzstd-dev
+            libdrm-dev libx11-dev libxrandr-dev libwayland-dev libzstd-dev \
+            libllvmspirvlib-dev
 
       - name: Force Install Meson >= 1.4 via Pip
         run: |
           python3 -m pip install --upgrade pip
-          # I-install ang pinakabagong Meson at i-override ang system
           sudo python3 -m pip install --break-system-packages --quiet "meson>=1.4"
-          
-          # I-verify kung anong version na ang aktibong ginagamit
           which meson
           meson --version
 
