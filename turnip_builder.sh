@@ -3,57 +3,118 @@
 green='\033[0;32m'
 red='\033[0;31m'
 nocolor='\033[0m'
-deps="git meson ninja patchelf unzip curl pip flex bison zip glslang glslangValidator"
+
+: "${BUILD_VERSION:=8elite-r3}"
+: "${ANDROID_NDK_LATEST_HOME:?ANDROID_NDK_LATEST_HOME is not set}"
+
+deps="git meson ninja patchelf unzip curl pip flex bison zip glslangValidator python3"
 workdir="$(pwd)/turnip_workdir"
-base_workdir="$(pwd)"
 ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 sdkver="35"
 gh_host="https://github.com"
 gh_repo="whitebelyash/mesa-unified"
 mesasrc="$gh_host/$gh_repo"
 srcfolder="mesa"
+branch="turnip/gen8"
+
+# Oryon CPU (Snapdragon 8 Elite) full instruction set + fast vectorization
+arch_march="armv8.6-a+dotprod+fp16+rcpc+i8mm+bf16"
+opt_flags="-O3 -march=$arch_march -fno-semantic-interposition -fomit-frame-pointer"
+link_flags="-fuse-ld=lld -Wl,--gc-sections -Wl,--icf=safe -Wl,-O3"
 
 run_all(){
-	echo "====== Begin building Clean Turnip (Adreno 610 to 8 Elite) V$BUILD_VERSION! ======"
-	echo "Using preinstalled NDK at: $ANDROID_NDK_LATEST_HOME"
+	echo "====== Building Snapdragon 8 Elite Turnip Drivers [$BUILD_VERSION] ======"
 	check_deps
 	prepare_workdir
-	# 1. ADRENO 610 - 750 STOCK (SD 662, 680, 778G, 870, 8 Gen 1-3): Pure upstream Mesa (GMEM + UBWC intact)
-	build_lib_for_android main turnip "" "" "armv8.2-a+fp16"
-	# 2. ADRENO 610 - 750 PERF: Valid noconform flag sa tamang file (tu_util.cc), intact ang GMEM & UBWC
-	build_lib_for_android main turnip-sync "" "noconform" "armv8.2-a+fp16"
-	# 3. ADRENO 8XX / 8 ELITE PERF: Gen8 branch + armv8.6-a + valid noconform flag (GMEM & UBWC intact)
-	build_lib_for_android turnip/gen8 turnip-8elite "" "noconform" "armv8.6-a+dotprod+fp16+rcpc"
+
+	build_lib_for_android "8elite-clean" ""
+	build_lib_for_android "8elite-noconform" "noconform"
+	build_lib_for_android "8elite-compat" "sysmem,noconform,noubwc"
+
+	echo -e "${green}====== Completed all Snapdragon 8 Elite builds! ======${nocolor}"
+	ls -lh /tmp/mainline-turnip-8elite-*-V"$BUILD_VERSION".zip
 }
 
 check_deps(){
 	for deps_chk in $deps; do
 		if ! command -v "$deps_chk" >/dev/null 2>&1; then
-			echo -e "$red - $deps_chk not found $nocolor" && exit 1
+			echo -e "${red} - $deps_chk not found ${nocolor}" && exit 1
 		fi
 	done
-	pip install mako
+
+	if [ ! -d "$ndk" ] || [ ! -x "$ndk/aarch64-linux-android$sdkver-clang" ]; then
+		echo -e "${red} - NDK clang for API $sdkver not found at: $ndk ${nocolor}" && exit 1
+	fi
+
+	if ! python3 -c "import mako" >/dev/null 2>&1; then
+		pip install --break-system-packages mako 2>/dev/null || pip install mako
+	fi
 }
 
 prepare_workdir(){
-	mkdir -p "$workdir" && cd "$_"
-	git clone "$mesasrc" --depth=1 --no-single-branch "$srcfolder"
-	cd "$srcfolder"
+	mkdir -p "$workdir" && cd "$workdir"
+	if [ ! -d "$workdir/$srcfolder/.git" ]; then
+		git init "$srcfolder"
+		cd "$workdir/$srcfolder"
+		git remote add origin "$mesasrc"
+	else
+		cd "$workdir/$srcfolder"
+	fi
+}
+
+inject_tu_debug(){
+	local flags="$1"
+
+	python3 - "$flags" <<'PY'
+import pathlib, sys
+
+flags = sys.argv[1]
+candidates = [
+    pathlib.Path("src/freedreno/vulkan/tu_util.cc"),
+    pathlib.Path("src/freedreno/vulkan/tu_util.c"),
+]
+target_file = next((p for p in candidates if p.exists()), None)
+if target_file is None:
+    sys.exit("tu_util source file not found")
+
+content = target_file.read_text()
+anchor = "tu_debug_flags = parse_debug_string"
+if anchor not in content:
+    sys.exit(f"Anchor '{anchor}' not found in {target_file}")
+
+if "#include <stdlib.h>" not in content:
+    content = "#include <stdlib.h>\n" + content
+
+# Palakihin ang shader cache limit sa 2GB para iwas shader stutter sa open-world games
+env_lines = ['setenv("MESA_SHADER_CACHE_MAX_SIZE", "2G", 0);']
+if flags:
+    env_lines.append(f'setenv("TU_DEBUG", "{flags}", 0);')
+
+injection = "\n\t".join(env_lines) + f"\n\t{anchor}"
+content = content.replace(anchor, injection, 1)
+target_file.write_text(content)
+print(f"Injected env settings (TU_DEBUG='{flags or 'default'}') into {target_file}")
+PY
 }
 
 build_lib_for_android(){
-	echo "==== Building Mesa on $1 branch ($2) ===="
-	git reset --hard
-	git checkout --force "origin/$1"
-	rm -rf build-android-aarch64
+	local variant="$1"
+	local debug_flags="$2"
+	local out_prefix="/tmp/turnip-$variant"
+	local out_zip="/tmp/mainline-turnip-$variant-V$BUILD_VERSION.zip"
 
-	# Tamang pag-hardcode ng TU_DEBUG sa src/freedreno/vulkan/tu_util.cc
-	if [[ -n "$4" ]]; then
-		echo "Forcing TU_DEBUG=$4 in tu_util.cc..."
-		sed -i "/tu_debug_flags =/i \   setenv(\"TU_DEBUG\", \"$4\", 0);" src/freedreno/vulkan/tu_util.cc
+	echo "==== Building $variant on branch '$branch' ===="
+	cd "$workdir/$srcfolder"
+	git fetch --depth=1 origin "$branch"
+	git checkout --force FETCH_HEAD
+	git clean -fd
+	rm -rf build-android-aarch64 "$out_prefix" "$out_zip"
+
+	inject_tu_debug "$debug_flags"
+
+	if [ -f "./src/freedreno/vulkan/tu_version.h" ]; then
+		echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
 	fi
-
-	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
 
 	mkdir -p "$workdir/bin"
 	ln -sf "$ndk/clang" "$workdir/bin/cc"
@@ -66,7 +127,7 @@ build_lib_for_android(){
 	export STRIP=llvm-strip
 	export OBJDUMP=llvm-objdump
 	export OBJCOPY=llvm-objcopy
-	export LDFLAGS="-fuse-ld=lld"
+	export LDFLAGS="$link_flags"
 
 	cat <<EOF >"android-aarch64.txt"
 [binaries]
@@ -102,9 +163,11 @@ EOF
 	meson setup build-android-aarch64 \
 		--cross-file "android-aarch64.txt" \
 		--native-file "native.txt" \
-		--prefix "/tmp/turnip-$2" \
+		--prefix "$out_prefix" \
 		-Dbuildtype=release \
 		-Db_ndebug=true \
+		-Db_lto=true \
+		-Db_lto_mode=thin \
 		-Dstrip=true \
 		-Dplatforms=android \
 		-Dvideo-codecs= \
@@ -116,21 +179,27 @@ EOF
 		-Dfreedreno-kmds=kgsl \
 		-Degl=disabled \
 		-Dandroid-libbacktrace=disabled \
-		-Dc_args="-O3 -march=$5 -ffast-math -fno-math-errno" \
-		-Dcpp_args="-O3 -march=$5 -ffast-math -fno-math-errno"
+		-Dc_args="$opt_flags" \
+		-Dcpp_args="$opt_flags" \
+		-Dc_link_args="$link_flags" \
+		-Dcpp_link_args="$link_flags"
 
 	ninja -C build-android-aarch64 install
 
-	if ! [ -a "/tmp/turnip-$2/lib/libvulkan_freedreno.so" ]; then
-		echo -e "$red Build failed! $nocolor" && exit 1
+	if [ ! -f "$out_prefix/lib/libvulkan_freedreno.so" ]; then
+		echo -e "${red} Build failed for $variant! ${nocolor}" && exit 1
 	fi
 
-	cd "/tmp/turnip-$2/lib"
-	cat <<EOF >"meta.json"
+	# Extra strip para mas maliit at mas mabilis ma-load sa memory
+	"$ndk/llvm-strip" --strip-unneeded "$out_prefix/lib/libvulkan_freedreno.so"
+
+	(
+		cd "$out_prefix/lib"
+		cat <<EOF >"meta.json"
 {
   "schemaVersion": 1,
-  "name": "Mainline $2 v$BUILD_VERSION",
-  "description": "Clean Turnip ($2) Adreno 610-8Elite | GMEM+UBWC Intact",
+  "name": "Turnip $variant (V$BUILD_VERSION)",
+  "description": "Snapdragon 8 Elite Turnip Driver ($variant)",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
@@ -139,8 +208,10 @@ EOF
   "libraryName": "libvulkan_freedreno.so"
 }
 EOF
-	zip "/tmp/mainline-$2-V$BUILD_VERSION.zip" libvulkan_freedreno.so meta.json
-	cd -
+		zip -j "$out_zip" libvulkan_freedreno.so meta.json
+	)
+
+	rm -rf build-android-aarch64
 }
 
 run_all
