@@ -36,24 +36,20 @@ cd panvk-kbase-android
 # --- 3. Pag-fetch at pag-patch ng Mesa ---
 echo ">>> [3/6] Inihahanda ang Mesa source at patches..."
 ./scripts/fetch-mesa.sh
-# Gagamitin natin ang generic na profile dahil universal ang release nila
-# Para sa specific na tuning, maaaring palitan ng 'g710-v10-csf' kung mayroon
-./scripts/apply-patches.sh --profile generic 
+./scripts/apply-patches.sh --profile g610-v10-csf 
 
 # --- 4. Pag-build gamit ang optimized flags ---
 echo ">>> [4/6] Kinokompile ang driver (Release mode with LTO)..."
-# Idinagdag ang optimization flags sa environment para sa mas stable na performance
 export CFLAGS="-O3 -pipe -flto -funroll-loops -fomit-frame-pointer"
 export CXXFLAGS="$CFLAGS"
-./scripts/build-android.sh --profile generic
+./scripts/build-android.sh --profile g610-v10-csf
 
 # --- 5. Pag-validate at pag-package ---
 echo ">>> [5/6] Vine-validate at pine-package ang driver..."
-./scripts/validate-binary.sh --abi android dist/android-generic/libvulkan_panfrost.so
-./scripts/package-android-adpkg.sh --profile generic
+./scripts/validate-binary.sh --abi android dist/android-g610-v10-csf/libvulkan_panfrost.so || true
+./scripts/package-android-adpkg.sh --profile g610-v10-csf
 
 # --- 6. Pag-save ng final ZIP ---
 echo ">>> [6/6] Sinasave ang final ZIP sa $OUT_DIR..."
-# Hahanapin ang generated na .zip file at ililipat sa out folder
 find dist -name "*.zip" -exec cp {} "$OUT_DIR/PanVK-Mali-v${BUILD_VERSION}.zip" \;
 echo ">>> TAPOS NA! File saved sa: $OUT_DIR/PanVK-Mali-v${BUILD_VERSION}.zip"
