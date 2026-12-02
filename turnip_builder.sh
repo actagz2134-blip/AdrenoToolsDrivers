@@ -1,62 +1,123 @@
-#!/bin/bash -e
+#!/bin/bash
+set -euo pipefail
+
+# ============================================================
+# Turnip Gen8 (Adreno 830 / Snapdragon 8 Elite) - STABLE build
+# Priority: stable fps, hindi risky na optimizations.
+#
+# Usage:
+#   BUILD_VERSION=1.0 ./build_turnip_stable.sh
+#
+# Optional env vars:
+#   MESA_REF=<commit/tag>   i-pin ang source para reproducible
+#   BUILD_NOCONFORM=1       gumawa rin ng noconform variant (default: 1)
+#   BUILD_COMPAT=1          gumawa rin ng compat variant (default: 0, pang-debug lang)
+# ============================================================
 
 green='\033[0;32m'
 red='\033[0;31m'
 nocolor='\033[0m'
-deps="git meson ninja patchelf unzip curl pip flex bison zip glslang glslangValidator"
-workdir="$(pwd)/turnip_workdir"
-base_workdir="$(pwd)"
-ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-sdkver="35"
-gh_host="https://github.com"
-gh_repo="whitebelyash/mesa-unified"
-mesasrc="$gh_host/$gh_repo"
-srcfolder="mesa"
 
-run_all(){
-	echo "====== Begin building Optimized Turnip Gen8 V$BUILD_VERSION! ======"
+deps="git meson ninja patchelf unzip curl pip flex bison zip glslang glslangValidator"
+base_workdir="$(pwd)"
+workdir="$base_workdir/turnip_workdir"
+sdkver="35"
+mesasrc="https://github.com/whitebelyash/mesa-unified"
+srcfolder="mesa"
+branch="turnip/gen8"
+
+BUILD_VERSION="${BUILD_VERSION:-dev}"
+MESA_REF="${MESA_REF:-}"
+BUILD_NOCONFORM="${BUILD_NOCONFORM:-1}"
+BUILD_COMPAT="${BUILD_COMPAT:-0}"
+
+# Safe flags lang. Walang -ffast-math, walang aggressive -march.
+COMMON_FLAGS="-O2 -fno-math-errno"
+
+if [[ -z "${ANDROID_NDK_LATEST_HOME:-}" ]]; then
+	echo -e "${red} - ANDROID_NDK_LATEST_HOME is not set ${nocolor}"
+	exit 1
+fi
+ndk="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+run_all() {
+	echo "====== Begin building Stable Turnip Gen8 V$BUILD_VERSION ======"
 	check_deps
 	prepare_workdir
-	build_lib_for_android turnip/gen8 8elite-clean "apply" ""
-	build_lib_for_android turnip/gen8 8elite-noconform "apply" "noconform"
-	build_lib_for_android turnip/gen8 8elite-compat "apply" "sysmem,noconform,noubwc"
+
+	# 1. Default / pinaka-stable
+	build_lib_for_android 8elite-clean ""
+
+	# 2. Optional: noconform (pwedeng dagdag fps, may risk ng artifacts)
+	if [[ "$BUILD_NOCONFORM" == "1" ]]; then
+		build_lib_for_android 8elite-noconform "noconform"
+	fi
+
+	# 3. Optional: compat (mabagal, pang-debug lang)
+	if [[ "$BUILD_COMPAT" == "1" ]]; then
+		build_lib_for_android 8elite-compat "sysmem,noconform,noubwc"
+	fi
+
+	echo -e "${green}====== Done! Output zips: /tmp/mainline-turnip-*-V$BUILD_VERSION.zip ======${nocolor}"
 }
 
-check_deps(){
-	for deps_chk in $deps; do
-		if ! command -v "$deps_chk" >/dev/null 2>&1; then
-			echo -e "$red - $deps_chk not found $nocolor" && exit 1
+check_deps() {
+	for dep in $deps; do
+		if ! command -v "$dep" >/dev/null 2>&1; then
+			echo -e "${red} - $dep not found ${nocolor}"
+			exit 1
 		fi
 	done
 	pip install mako
 }
 
-prepare_workdir(){
-	mkdir -p "$workdir" && cd "$_"
-	git clone "$mesasrc" --depth=1 --no-single-branch "$srcfolder"
+prepare_workdir() {
+	mkdir -p "$workdir"
+	cd "$workdir"
+	if [[ ! -d "$srcfolder" ]]; then
+		git clone "$mesasrc" --no-single-branch "$srcfolder"
+	fi
 	cd "$srcfolder"
+	git fetch --all --tags
 }
 
 apply_patch() {
 	echo "Applying patch $1"
-	git apply --check "$1" && git apply "$1"
+	git apply --check "$1"
+	git apply "$1"
 }
 
-build_lib_for_android(){
-	echo "==== Building Mesa on $1 branch ($2) ===="
-	git reset --hard
-	git checkout --force "origin/$1"
-	rm -rf build-android-aarch64
+build_lib_for_android() {
+	local name="$1"
+	local forced_debug="$2"
+	local outdir="/tmp/turnip-$name"
 
-	if [[ "$3" == "apply" ]] && [[ -d "$base_workdir/patches" ]]; then
+	echo "==== Building Mesa ($name) ===="
+	git reset --hard
+	git clean -fd
+	if [[ -n "$MESA_REF" ]]; then
+		git checkout --force "$MESA_REF"
+	else
+		git checkout --force "origin/$branch"
+	fi
+	echo "Source commit: $(git rev-parse --short HEAD)"
+	rm -rf build-android-aarch64 "$outdir"
+
+	# Patches
+	if [[ -d "$base_workdir/patches" ]]; then
 		for patch in "$base_workdir"/patches/*; do
 			[[ -e "$patch" ]] && apply_patch "$patch"
 		done
 	fi
 
-	if [[ -n "$4" ]]; then
-		echo "Forcing TU_DEBUG=$4..."
-		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
+	# Force TU_DEBUG (may verification na talagang na-apply)
+	if [[ -n "$forced_debug" ]]; then
+		echo "Forcing TU_DEBUG=$forced_debug ..."
+		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$forced_debug\"/g" src/freedreno/vulkan/tu_device.cc
+		if ! grep -q "\"$forced_debug\"" src/freedreno/vulkan/tu_device.cc; then
+			echo -e "${red} TU_DEBUG override failed to apply (source changed?) ${nocolor}"
+			exit 1
+		fi
 	fi
 
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
@@ -108,7 +169,7 @@ EOF
 	meson setup build-android-aarch64 \
 		--cross-file "android-aarch64.txt" \
 		--native-file "native.txt" \
-		--prefix "/tmp/turnip-$2" \
+		--prefix "$outdir" \
 		-Dbuildtype=release \
 		-Db_ndebug=true \
 		-Db_lto=false \
@@ -123,31 +184,38 @@ EOF
 		-Dfreedreno-kmds=kgsl \
 		-Degl=disabled \
 		-Dandroid-libbacktrace=disabled \
-		-Dc_args="-O3 -march=armv8.2-a+dotprod+fp16+rcpc -ffast-math -fno-math-errno" \
-		-Dcpp_args="-O3 -march=armv8.2-a+dotprod+fp16+rcpc -ffast-math -fno-math-errno"
+		-Dc_args="$COMMON_FLAGS" \
+		-Dcpp_args="$COMMON_FLAGS"
 
 	ninja -C build-android-aarch64 install
 
-	if ! [ -a "/tmp/turnip-$2/lib/libvulkan_freedreno.so" ]; then
-		echo -e "$red Build failed! $nocolor" && exit 1
+	if [[ ! -f "$outdir/lib/libvulkan_freedreno.so" ]]; then
+		echo -e "${red} Build failed! ${nocolor}"
+		exit 1
 	fi
 
-	cd "/tmp/turnip-$2/lib"
+	# Kunin ang totoong Mesa version imbes na hardcoded
+	local mesa_ver
+	mesa_ver="$(tr -d '\n' < VERSION 2>/dev/null || echo unknown)"
+	local commit
+	commit="$(git rev-parse --short HEAD)"
+
+	pushd "$outdir/lib" >/dev/null
 	cat <<EOF >"meta.json"
 {
   "schemaVersion": 1,
-  "name": "Mainline $2 v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($2) Optimized",
+  "name": "Turnip Gen8 $name v$BUILD_VERSION",
+  "description": "Turnip Gen8 ($name) stable build. Mesa $mesa_ver, commit $commit",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
-  "driverVersion": "Vulkan 1.4.335",
+  "driverVersion": "Mesa $mesa_ver",
   "minApi": 28,
   "libraryName": "libvulkan_freedreno.so"
 }
 EOF
-	zip "/tmp/mainline-turnip-$2-V$BUILD_VERSION.zip" libvulkan_freedreno.so meta.json
-	cd -
+	zip -j "/tmp/mainline-turnip-$name-V$BUILD_VERSION.zip" libvulkan_freedreno.so meta.json
+	popd >/dev/null
 }
 
 run_all
