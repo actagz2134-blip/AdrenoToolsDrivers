@@ -166,8 +166,7 @@ EOF
 		--prefix "$out_prefix" \
 		-Dbuildtype=release \
 		-Db_ndebug=true \
-		-Db_lto=true \
-		-Db_lto_mode=thin \
+		-Db_lto=false \
 		-Dstrip=true \
 		-Dplatforms=android \
 		-Dvideo-codecs= \
