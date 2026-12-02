@@ -14,17 +14,17 @@ mesasrc="$gh_host/$gh_repo"
 srcfolder="mesa"
 
 run_all(){
-	echo "====== Begin building GTA V APK Explosion & City Fix V$BUILD_VERSION! ======"
+	echo "====== Begin building Clean Turnip (Adreno 610 to 8 Elite) V$BUILD_VERSION! ======"
+	echo "Using preinstalled NDK at: $ANDROID_NDK_LATEST_HOME"
 	check_deps
 	prepare_workdir
-	build_lib_for_android turnip/gen8 turnip "" ""
-	build_lib_for_android turnip/gen8 turnip-sync "apply" "noconform"
-	# 1. APK EXPLOSION + CITY FIX: Gamit ang dating filename para ma-upload sa Release
-	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "sysmem,noconform,nomultisample,noearlyz"
-	# 2. BACKUP (City + noubwc):
-	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "sysmem,noconform,noubwc"
+	# 1. ADRENO 610 - 750 STOCK (SD 662, 680, 778G, 870, 8 Gen 1-3): Pure upstream Mesa (GMEM + UBWC intact)
+	build_lib_for_android main turnip "" "" "armv8.2-a+fp16"
+	# 2. ADRENO 610 - 750 PERF: Valid noconform flag sa tamang file (tu_util.cc), intact ang GMEM & UBWC
+	build_lib_for_android main turnip-sync "" "noconform" "armv8.2-a+fp16"
+	# 3. ADRENO 8XX / 8 ELITE PERF: Gen8 branch + armv8.6-a + valid noconform flag (GMEM & UBWC intact)
+	build_lib_for_android turnip/gen8 turnip-8elite "" "noconform" "armv8.6-a+dotprod+fp16+rcpc"
 }
-
 
 check_deps(){
 	for deps_chk in $deps; do
@@ -41,33 +41,17 @@ prepare_workdir(){
 	cd "$srcfolder"
 }
 
-apply_patch() {
-	echo "Applying patch $1"
-	git apply --check "$1" && git apply "$1"
-}
-
 build_lib_for_android(){
 	echo "==== Building Mesa on $1 branch ($2) ===="
 	git reset --hard
 	git checkout --force "origin/$1"
 	rm -rf build-android-aarch64
 
-	if [[ "$3" == "apply" ]]; then
-		for patch in "$base_workdir"/patches/*; do
-			if [ -f "$patch" ]; then
-				apply_patch "$patch"
-			fi
-		done
-	fi
-
+	# Tamang pag-hardcode ng TU_DEBUG sa src/freedreno/vulkan/tu_util.cc
 	if [[ -n "$4" ]]; then
-		echo "Forcing TU_DEBUG=$4..."
-		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
-		sed -i "s/debug_get_option(\"TU_DEBUG\"/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
+		echo "Forcing TU_DEBUG=$4 in tu_util.cc..."
+		sed -i "/tu_debug_flags =/i \   setenv(\"TU_DEBUG\", \"$4\", 0);" src/freedreno/vulkan/tu_util.cc
 	fi
-
-	# Pabilisin ang shader cache at bawasan ang precision overhead sa fragment shaders
-	sed -i "s/ir3_shader_debug = 0/ir3_shader_debug = IR3_DBG_OPTMSGS/g" src/freedreno/ir3/ir3_compiler.c || true
 
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
 
@@ -132,8 +116,8 @@ EOF
 		-Dfreedreno-kmds=kgsl \
 		-Degl=disabled \
 		-Dandroid-libbacktrace=disabled \
-		-Dc_args="-O3 -march=armv8.6-a+dotprod+fp16+rcpc -ffast-math -funsafe-math-optimizations -ffinite-math-only -fno-math-errno" \
-		-Dcpp_args="-O3 -march=armv8.6-a+dotprod+fp16+rcpc -ffast-math -funsafe-math-optimizations -ffinite-math-only -fno-math-errno"
+		-Dc_args="-O3 -march=$5 -ffast-math -fno-math-errno" \
+		-Dcpp_args="-O3 -march=$5 -ffast-math -fno-math-errno"
 
 	ninja -C build-android-aarch64 install
 
@@ -145,8 +129,8 @@ EOF
 	cat <<EOF >"meta.json"
 {
   "schemaVersion": 1,
-  "name": "GTA-V APK $2 v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($2) Explosion & City Fix",
+  "name": "Mainline $2 v$BUILD_VERSION",
+  "description": "Clean Turnip ($2) Adreno 610-8Elite | GMEM+UBWC Intact",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
