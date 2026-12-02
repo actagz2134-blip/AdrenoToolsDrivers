@@ -15,7 +15,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360 # Nagbibigay ng 6 na oras na limitasyon dahil mabigat ang build
+    timeout-minutes: 360
 
     steps:
       - name: Checkout Repository
@@ -24,16 +24,20 @@ jobs:
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git meson ninja-build patchelf unzip wget zip ccache \
+          # ALISIN ang 'meson' dito para hindi ma-install ang lumang bersyon
+          sudo apt-get install -y git ninja-build patchelf unzip wget zip ccache \
             python3-mako python3-yaml python3-pip glslang-tools bison flex \
             libdrm-dev libx11-dev libxrandr-dev libwayland-dev libzstd-dev
 
-      - name: Upgrade Meson (Fix for version >= 1.4.0)
+      - name: Force Install Meson >= 1.4 via Pip
         run: |
-          # I-install ang pinakabagong Meson sa pamamagitan ng pip
           python3 -m pip install --upgrade pip
-          sudo pip3 install --break-system-packages --quiet meson
-          meson --version # Para makita sa log kung anong bersyon na
+          # I-install ang pinakabagong Meson at i-override ang system
+          sudo python3 -m pip install --break-system-packages --quiet "meson>=1.4"
+          
+          # I-verify kung anong version na ang aktibong ginagamit
+          which meson
+          meson --version
 
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2
@@ -41,7 +45,6 @@ jobs:
           key: ${{ runner.os }}-panvk-${{ github.event.inputs.build_profile }}
           max-size: 2G
 
-      # Caching the NDK and Mesa workdir to save massive amounts of time on re-runs
       - name: Cache PanVK Workdir (NDK & Mesa)
         uses: actions/cache@v4
         with:
@@ -54,13 +57,8 @@ jobs:
           BUILD_PROFILE: ${{ github.event.inputs.build_profile }}
           CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: |
-          # Siguraduhing naka-set ang tamang permissions
           chmod +x build_panvk_stable.sh
-          
-          # I-export ang ccache para magamit ng compiler
-          export PATH="/usr/lib/ccache:$PATH"
-          
-          # Patakbuhin ang build script
+          export PATH="/usr/local/bin:/usr/lib/ccache:$PATH"
           ./build_panvk_stable.sh
 
       - name: Upload Compiled Driver ZIP
