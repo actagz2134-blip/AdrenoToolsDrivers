@@ -14,15 +14,13 @@ mesasrc="$gh_host/$gh_repo"
 srcfolder="mesa"
 
 run_all(){
-	echo "====== Begin building GTA V City & Explosion Smooth Turnip V$BUILD_VERSION! ======"
+	echo "====== Begin building GTA V APK Explosion & City Fix V$BUILD_VERSION! ======"
 	check_deps
 	prepare_workdir
-	# 1. GTA V ULTIMATE (sysmem,noconform,noubwc): Smooth sa City + Walang lag sa Explosions/Particles
+	# 1. APK EXPLOSION FIX (sysmem,noconform,nomultisample,noearlyz): Pinapagaan ang transparent fire/smoke particles
+	build_lib_for_android turnip/gen8 turnip-8elite-apkfix "apply" "sysmem,noconform,nomultisample,noearlyz"
+	# 2. APK CITY + NOUBWC: Kung may visual glitch sa nomultisample, ito ang gamitin
 	build_lib_for_android turnip/gen8 turnip-8elite-gtav "apply" "sysmem,noconform,noubwc"
-	# 2. CITY SMOOTH (sysmem,noconform): Mas mataas na bandwidth kung naka-low na ang particles sa settings.xml
-	build_lib_for_android turnip/gen8 turnip-8elite-perf "apply" "sysmem,noconform"
-	# 3. SAFE BACKUP: Standard mode kung sakaling may glitch sa ibang laro
-	build_lib_for_android turnip/gen8 turnip-8elite-safe "apply" "noconform"
 }
 
 check_deps(){
@@ -64,6 +62,9 @@ build_lib_for_android(){
 		sed -i "s/os_get_option(\"TU_DEBUG\")/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
 		sed -i "s/debug_get_option(\"TU_DEBUG\"/\"$4\"/g" src/freedreno/vulkan/tu_device.cc || true
 	fi
+
+	# Pabilisin ang shader cache at bawasan ang precision overhead sa fragment shaders
+	sed -i "s/ir3_shader_debug = 0/ir3_shader_debug = IR3_DBG_OPTMSGS/g" src/freedreno/ir3/ir3_compiler.c || true
 
 	echo "#define TUGEN8_DRV_VERSION \"v$BUILD_VERSION\"" > ./src/freedreno/vulkan/tu_version.h
 
@@ -128,8 +129,8 @@ EOF
 		-Dfreedreno-kmds=kgsl \
 		-Degl=disabled \
 		-Dandroid-libbacktrace=disabled \
-		-Dc_args="-O3 -march=armv8.6-a+dotprod+fp16+rcpc -ffast-math -fno-math-errno" \
-		-Dcpp_args="-O3 -march=armv8.6-a+dotprod+fp16+rcpc -ffast-math -fno-math-errno"
+		-Dc_args="-O3 -march=armv8.6-a+dotprod+fp16+rcpc -ffast-math -funsafe-math-optimizations -ffinite-math-only -fno-math-errno" \
+		-Dcpp_args="-O3 -march=armv8.6-a+dotprod+fp16+rcpc -ffast-math -funsafe-math-optimizations -ffinite-math-only -fno-math-errno"
 
 	ninja -C build-android-aarch64 install
 
@@ -141,8 +142,8 @@ EOF
 	cat <<EOF >"meta.json"
 {
   "schemaVersion": 1,
-  "name": "GTA-V Custom $2 v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($2) City & Explosion Smooth",
+  "name": "GTA-V APK $2 v$BUILD_VERSION",
+  "description": "Turnip Gen8 ($2) Explosion & City Fix",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
