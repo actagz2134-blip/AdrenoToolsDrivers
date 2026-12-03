@@ -1,83 +1,75 @@
-name: Build PanVK Stable Driver
+name: Build Mali PanVK Driver (Stable)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
+    inputs:
+      build_version:
+        description: 'Driver Version (e.g., 1.0)'
+        required: true
+        default: '1.0'
+      build_profile:
+        description: 'Build Profile (g610-v10-csf for Dimensity 9000)'
+        required: true
+        default: 'g610-v10-csf'
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Configure Git for Large Repositories
+        run: |
+          git config --global http.version HTTP/1.1
+          git config --global http.postBuffer 524288000
+          echo "Git configured for stability."
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git ninja-build patchelf unzip wget zip ccache \
+            python3-mako python3-yaml python3-pip glslang-tools bison flex \
+            libdrm-dev libx11-dev libxrandr-dev libwayland-dev libzstd-dev \
+            libllvmspirvlib-18-dev libclang-18-dev llvm-18-dev
+          # TANDAAN: Idinagdag ang 'libclang-18-dev' at 'llvm-18-dev' para sa clangBasic
+
+      - name: Force Install Meson >= 1.4 via Pip
+        run: |
+          python3 -m pip install --upgrade pip
+          sudo python3 -m pip install --break-system-packages --quiet "meson>=1.4"
+          which meson
+          meson --version
+
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: panvk-stable-${{ github.sha }}
-          restore-keys: |
-            panvk-stable-
-
-      - name: Install Dependencies (Fix clangBasic)
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            meson \
-            ninja-build \
-            pkg-config \
-            python3-mako \
-            python3-yaml \
-            bison \
-            flex \
-            glslang-tools \
-            llvm-dev \
-            libclang-dev \
-            libclang-cpp-dev \
-            clang \
-            libdrm-dev \
-            libelf-dev \
-            libexpat1-dev \
-            libwayland-dev \
-            libx11-dev \
-            libxext-dev \
-            libxfixes-dev \
-            libxcb-glx0-dev \
-            libxcb-shm0-dev \
-            libx11-xcb-dev \
-            libxcb-dri2-0-dev \
-            libxcb-dri3-dev \
-            libxcb-present-dev \
-            libxshmfence-dev \
-            libxxf86vm-dev \
-            libxrandr-dev \
-            zlib1g-dev \
-            libzstd-dev \
-            unzip \
-            zip \
-            wget \
-            curl
+          key: ${{ runner.os }}-panvk-${{ github.event.inputs.build_profile }}
+          max-size: 2G
 
       - name: Cache PanVK Workdir (NDK & Mesa)
         uses: actions/cache@v4
         with:
           path: panvk_stable_workdir
-          key: panvk-workdir-${{ runner.os }}-${{ hashFiles('**/*.sh') }}
-          restore-keys: |
-            panvk-workdir-${{ runner.os }}-
+          key: ${{ runner.os }}-panvk-workdir-v1
 
       - name: Run PanVK Stable Build Script
+        env:
+          BUILD_VERSION: ${{ github.event.inputs.build_version }}
+          BUILD_PROFILE: ${{ github.event.inputs.build_profile }}
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CC: clang-18
+          CXX: clang++-18
         run: |
-          chmod +x *.sh
-          ./build_panvk.sh
+          chmod +x build_panvk_stable.sh
+          export PATH="/usr/local/bin:/usr/lib/ccache:$PATH"
+          ./build_panvk_stable.sh
 
       - name: Upload Compiled Driver ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: PanVK-Stable-AdrenoTools
-          path: "*.zip"
-          if-no-files-found: error
-          
+          name: Mali-PanVK-Driver-v${{ github.event.inputs.build_version }}-${{ github.event.inputs.build_profile }}
+          path: out/*.zip
+          retention-days: 7
