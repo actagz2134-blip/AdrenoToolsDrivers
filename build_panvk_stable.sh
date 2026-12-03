@@ -281,10 +281,10 @@ endian = 'little'
 c_args = ['-O2', '-fno-semantic-interposition']
 cpp_args = ['-O2', '-fno-semantic-interposition']
 cpp_link_args = ['-static-libstdc++']
-pkg_config_libdir = ['${SPV_PREFIX}/lib/pkgconfig']
 
 [properties]
 needs_exe_wrapper = true
+pkg_config_libdir = ['${SPV_PREFIX}/lib/pkgconfig']
 EOF
 
 # ------------------------------ 5. Build ------------------------------------
