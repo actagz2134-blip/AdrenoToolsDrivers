@@ -17,7 +17,7 @@ cd "$WORKDIR"
 
 # --- 0. Global Git Config para sa Malalaking Download ---
 git config --global http.version HTTP/1.1
-git config --global http.postBuffer 1048576000 # 1GB Buffer
+git config --global http.postBuffer 1048576000
 git config --global http.lowSpeedLimit 0
 git config --global http.lowSpeedTime 999999
 
@@ -31,7 +31,7 @@ fi
 export ANDROID_NDK_HOME="$WORKDIR/android-ndk-$NDK_VER"
 TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 
-# --- 2. Pag-clone ng Stable Source ---
+# --- 2. Pag-clone ng Stable Source (may retry logic) ---
 echo ">>> [2/6] Kinukuha ang pinaka-stable na source (zenithblue-oss)..."
 if [ ! -d "panvk-kbase-android" ]; then
     max_retries=5
@@ -61,25 +61,29 @@ for i in $(seq 1 $max_retries); do
         break
     else
         echo "Fetch Mesa failed due to network. Retrying in 15 seconds..."
-        # Linisin ang partial download para hindi mag-corrupt sa susunod na try
         rm -rf work/mesa
         sleep 15
     fi
     if [ $i -eq $max_retries ]; then
-        echo "ERROR: Hindi ma-fetch ang Mesa pagkatapos ng $max_retries attempts."
+        echo "ERROR: Hindi ma-fetch ang Mesa."
         exit 1
     fi
 done
 
 ./scripts/apply-patches.sh --profile g610-v10-csf
 
-# --- 4. Pag-clean at pag-set ng flags ---
-echo ">>> [4/6] Nililinis ang lumang build at sine-set ang PanVK flags..."
-rm -rf build/android-bionic
-export MESON_ARGS="-Dx11=disabled -Dglx=disabled -Dtools=panfrost -Dinstall-precomp-compiler=true -Dc_ld=lld -Dcpp_ld=lld"
+# --- 4. PATCH: Ayusin ang build-android.sh para sa tamang linker flags ---
+echo ">>> [4/6] Pine-patch ang build-android.sh..."
+# Inaayos natin ang script para idagdag ang mga kinakailangang flag sa meson setup
+# 1. --build-id para sa UUID (ayon sa commit c282a40)
+# 2. -Dtools=panfrost at -Dinstall-precomp-compiler=true para sa PanVK
+# 3. -Dprecomp-compiler=system
+# 4. -Dc_ld=lld at -Dcpp_ld=lld
+# 5. -Dx11=disabled at -Dglx=disabled
+sed -i 's|meson setup|meson setup -Dc_link_args="-Wl,--build-id" -Dcpp_link_args="-Wl,--build-id" -Dtools=panfrost -Dinstall-precomp-compiler=true -Dprecomp-compiler=system -Dc_ld=lld -Dcpp_ld=lld -Dx11=disabled -Dglx=disabled|' ./scripts/build-android.sh
 
 # --- 5. Pag-build ---
-echo ">>> [5/6] Kinokompile ang driver (Release mode with LTO)..."
+echo ">>> [5/6] Kinokompile ang driver..."
 export CFLAGS="-O3 -pipe -flto -funroll-loops -fomit-frame-pointer"
 export CXXFLAGS="$CFLAGS"
 ./scripts/build-android.sh --profile g610-v10-csf
