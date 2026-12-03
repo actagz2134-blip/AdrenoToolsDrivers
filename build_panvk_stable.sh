@@ -269,6 +269,11 @@ if [ "$NEED_HOST" = "1" ]; then
   add_opt OPTS precomp-compiler system
 fi
 
+# bindgen (libclang) ay dapat gumamit ng Android sysroot, hindi ng host glibc headers
+export BINDGEN_EXTRA_CLANG_ARGS="--target=aarch64-linux-android${API_LEVEL} --sysroot=${TC}/sysroot"
+export BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android="$BINDGEN_EXTRA_CLANG_ARGS"
+echo "BINDGEN_EXTRA_CLANG_ARGS=${BINDGEN_EXTRA_CLANG_ARGS}"
+
 rm -rf "$BUILD"
 (
   cd "$SRC"
