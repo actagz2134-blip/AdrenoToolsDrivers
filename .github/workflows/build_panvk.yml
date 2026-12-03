@@ -31,15 +31,15 @@ jobs:
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
-          # GAMITIN ANG LLVM 20 IMBES NA 18
           sudo apt-get install -y git ninja-build patchelf unzip wget zip ccache \
             python3-mako python3-yaml python3-pip glslang-tools bison flex \
             libdrm-dev libx11-dev libxext-dev libxfixes-dev libxrandr-dev \
             libx11-xcb-dev libxcb-shm0-dev libxcb-dri3-dev libxcb-present-dev \
             libxshmfence-dev libxxf86vm-dev libwayland-dev libzstd-dev \
-            libllvmspirvlib-20-dev libclang-20-dev llvm-20-dev clang-20 libclc-20-dev
+            libllvmspirvlib-20-dev libclang-20-dev llvm-20-dev clang-20 libclc-20-dev \
+            lld-20
           
-          # I-set ang lld bilang default linker
+          # I-set ang lld-20 bilang default linker
           sudo update-alternatives --install /usr/bin/ld ld /usr/bin/ld.lld-20 100
           sudo update-alternatives --set ld /usr/bin/ld.lld-20
 
