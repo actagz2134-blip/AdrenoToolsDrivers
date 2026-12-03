@@ -205,6 +205,29 @@ if [ "$NEED_HOST" = "1" ]; then
   sed -n '1,40p' "${SRC}/src/panfrost/clc/meson.build" || true
 fi
 
+# ------------------------------ 3b. SPIRV-Tools (Android aarch64) -----------
+# Ang host (x86) SPIRV-Tools ay hindi magagamit sa cross build, kaya i-build para sa Android.
+echo "==== [3b/6] SPIRV-Tools para sa Android ===="
+SPV_TAG="${SPV_TAG:-vulkan-sdk-1.3.296.0}"
+SPV_PREFIX="${WORKDIR}/spirv-android-prefix"
+if [ ! -f "${SPV_PREFIX}/lib/pkgconfig/SPIRV-Tools.pc" ]; then
+  SPV_SRC="${WORKDIR}/spirv-tools-src"
+  rm -rf "$SPV_SRC" "${WORKDIR}/spirv-tools-build" "$SPV_PREFIX"
+  git clone --depth 1 --branch "$SPV_TAG" https://github.com/KhronosGroup/SPIRV-Tools.git "$SPV_SRC" \
+    || git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Tools.git "$SPV_SRC"
+  git clone --depth 1 --branch "$SPV_TAG" https://github.com/KhronosGroup/SPIRV-Headers.git "${SPV_SRC}/external/spirv-headers" \
+    || git clone --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git "${SPV_SRC}/external/spirv-headers"
+  cmake -S "$SPV_SRC" -B "${WORKDIR}/spirv-tools-build" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="${NDK_DIR}/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM="android-${API_LEVEL}" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$SPV_PREFIX" \
+    -DSPIRV_SKIP_EXECUTABLES=ON -DSPIRV_SKIP_TESTS=ON -DSPIRV_WERROR=OFF \
+    -DSPIRV_TOOLS_BUILD_STATIC=ON -DBUILD_SHARED_LIBS=OFF
+  cmake --build "${WORKDIR}/spirv-tools-build" -j"$(nproc)"
+  cmake --install "${WORKDIR}/spirv-tools-build"
+fi
+ls "${SPV_PREFIX}/lib/pkgconfig" || true
+
 # ------------------------------ 4. Cross file -------------------------------
 echo "==== [4/6] Cross file ===="
 CCACHE_PREFIX=""
@@ -237,6 +260,7 @@ endian = 'little'
 c_args = ['-O2', '-fno-semantic-interposition']
 cpp_args = ['-O2', '-fno-semantic-interposition']
 cpp_link_args = ['-static-libstdc++']
+pkg_config_libdir = ['${SPV_PREFIX}/lib/pkgconfig']
 
 [properties]
 needs_exe_wrapper = true
