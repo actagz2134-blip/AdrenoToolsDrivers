@@ -1,99 +1,236 @@
-#!/bin/bash
-set -euo pipefail
+#!/usr/bin/env bash
+# build_panvk_stable.sh
+# Cross-compile Mesa PanVK (Mali) for Android aarch64 and package as an
+# AdrenoTools-style driver ZIP. Meant to run from the repo root in GitHub Actions.
+set -Eeuo pipefail
 
-# =========================================================
-# PanVK Kbase Stable Builder (Mali GPU v6-v14)
-# =========================================================
-
+# ----------------------------- Config ---------------------------------------
 BUILD_VERSION="${BUILD_VERSION:-1.0}"
-NDK_VER="r29" 
-SDK_VER="34"
-BASE_WORKDIR="$(pwd)"
-WORKDIR="$BASE_WORKDIR/panvk_stable_workdir"
-OUT_DIR="$BASE_WORKDIR/out"
+BUILD_PROFILE="${BUILD_PROFILE:-g610-v10-csf}"
 
-mkdir -p "$WORKDIR" "$OUT_DIR"
-cd "$WORKDIR"
+# PALITAN kung gumagamit ka ng kbase fork (halimbawa: URL ng fork mo).
+# Pwede ring i-set bilang env sa workflow: MESA_REPO / MESA_REF
+MESA_REPO="${MESA_REPO:-https://gitlab.freedesktop.org/mesa/mesa.git}"
+# Mas stable kung naka-pin sa tag/branch (halimbawa: mesa-25.2.0) kaysa "main"
+MESA_REF="${MESA_REF:-main}"
 
-# --- 0. Global Git Config para sa Malalaking Download ---
-git config --global http.version HTTP/1.1
-git config --global http.postBuffer 1048576000
-git config --global http.lowSpeedLimit 0
-git config --global http.lowSpeedTime 999999
+NDK_VERSION="r27c"
+NDK_URL="https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip"
+API_LEVEL="29"          # target API para sa clang
+SDK_VERSION="34"        # -Dplatform-sdk-version
 
-# --- 1. Pag-download ng Android NDK ---
-echo ">>> [1/6] Dini-download ang Android NDK $NDK_VER..."
-if [ ! -d "android-ndk-$NDK_VER" ]; then
-    wget -q "https://dl.google.com/android/repository/android-ndk-${NDK_VER}-linux.zip"
-    unzip -q "android-ndk-${NDK_VER}-linux.zip"
-    rm "android-ndk-${NDK_VER}-linux.zip"
-fi
-export ANDROID_NDK_HOME="$WORKDIR/android-ndk-$NDK_VER"
-TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+ROOT="$(pwd)"
+WORKDIR="${ROOT}/panvk_stable_workdir"
+SRC="${WORKDIR}/panvk-kbase-android"
+BUILD="${SRC}/build/android-bionic"
+HOST_BUILD="${WORKDIR}/host-build"
+HOST_PREFIX="${WORKDIR}/host-tools"
+NDK_DIR="${WORKDIR}/android-ndk-${NDK_VERSION}"
+OUT="${ROOT}/out"
+PKG="${WORKDIR}/pkg"
 
-# --- 2. Pag-clone ng Stable Source (may retry logic) ---
-echo ">>> [2/6] Kinukuha ang pinaka-stable na source (zenithblue-oss)..."
-if [ ! -d "panvk-kbase-android" ]; then
-    max_retries=5
-    for i in $(seq 1 $max_retries); do
-        echo "Attempt $i of $max_retries..."
-        if git clone --depth 1 https://github.com/zenithblue-oss/panvk-kbase-android.git; then
-            break
-        else
-            echo "Clone failed. Retrying in 15 seconds..."
-            rm -rf panvk-kbase-android
-            sleep 15
-        fi
-        if [ $i -eq $max_retries ]; then
-            echo "ERROR: Hindi ma-clone ang repo."
-            exit 1
-        fi
-    done
-fi
-cd panvk-kbase-android
+mkdir -p "$WORKDIR" "$OUT"
 
-# --- 3. Pag-fetch at pag-patch ng Mesa (MAY RETRY LOGIC) ---
-echo ">>> [3/6] Inihahanda ang Mesa source at patches..."
-max_retries=5
-for i in $(seq 1 $max_retries); do
-    echo "Attempt $i of $max_retries to fetch Mesa..."
-    if ./scripts/fetch-mesa.sh; then
-        break
-    else
-        echo "Fetch Mesa failed due to network. Retrying in 15 seconds..."
-        rm -rf work/mesa
-        sleep 15
+# ----------------------- Error handler (print logs) -------------------------
+on_error() {
+  local code=$?
+  echo
+  echo "############ BUILD FAILED (exit ${code}) ############"
+  for LOG in "${HOST_BUILD}/meson-logs/meson-log.txt" "${BUILD}/meson-logs/meson-log.txt"; do
+    if [ -f "$LOG" ]; then
+      echo
+      echo "=== Errors in $LOG ==="
+      grep -n -i -E "error|not found|unknown option|failed|can't|cannot" "$LOG" | tail -n 40 || true
+      echo "=== Tail of $LOG ==="
+      tail -n 60 "$LOG" || true
     fi
-    if [ $i -eq $max_retries ]; then
-        echo "ERROR: Hindi ma-fetch ang Mesa."
-        exit 1
-    fi
-done
+  done
+  exit "$code"
+}
+trap on_error ERR
 
-./scripts/apply-patches.sh --profile g610-v10-csf
+# ----------------------------- Helpers --------------------------------------
+# Tingnan kung may option ang meson sa Mesa na ito (iwas "Unknown option")
+has_opt() {
+  grep -qE "^[[:space:]]*(option\([[:space:]]*)?'$1'[[:space:]]*," \
+    "${SRC}/meson.options" "${SRC}/meson_options.txt" 2>/dev/null
+}
+add_opt() { # add_opt <array-name> <option> <value>
+  local -n arr="$1"
+  if has_opt "$2"; then
+    arr+=("-D$2=$3")
+  else
+    echo "[skip] option '$2' wala sa Mesa na ito"
+  fi
+}
 
-# --- 4. PATCH: Ayusin ang build-android.sh para sa tamang linker flags ---
-echo ">>> [4/6] Pine-patch ang build-android.sh..."
-# Inaayos natin ang script para idagdag ang mga kinakailangang flag sa meson setup
-# 1. --build-id para sa UUID
-# 2. -Dtools=panfrost at -Dinstall-precomp-compiler=true para sa PanVK
-# 3. -Dprecomp-compiler=system
-# 4. -Dc_ld=lld at -Dcpp_ld=lld
-# 5. -Dglx=disabled at -Dxlib-lease=disabled (TANGGALIN ang -Dx11=disabled)
-sed -i 's|meson setup|meson setup -Dc_link_args="-Wl,--build-id" -Dcpp_link_args="-Wl,--build-id" -Dtools=panfrost -Dinstall-precomp-compiler=true -Dprecomp-compiler=system -Dc_ld=lld -Dcpp_ld=lld -Dglx=disabled -Dxlib-lease=disabled|' ./scripts/build-android.sh
+# ------------------------------ 1. NDK --------------------------------------
+echo "==== [1/6] Android NDK ${NDK_VERSION} ===="
+if [ ! -d "$NDK_DIR" ]; then
+  wget -q --show-progress -O "${WORKDIR}/ndk.zip" "$NDK_URL"
+  unzip -q "${WORKDIR}/ndk.zip" -d "$WORKDIR"
+  rm -f "${WORKDIR}/ndk.zip"
+fi
+TC="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64"
+[ -x "${TC}/bin/aarch64-linux-android${API_LEVEL}-clang" ] || { echo "NDK toolchain missing"; exit 1; }
 
-# --- 5. Pag-build ---
-echo ">>> [5/6] Kinokompile ang driver..."
-export CFLAGS="-O3 -pipe -flto -funroll-loops -fomit-frame-pointer"
-export CXXFLAGS="$CFLAGS"
-./scripts/build-android.sh --profile g610-v10-csf
+# ------------------------------ 2. Mesa source ------------------------------
+echo "==== [2/6] Mesa source (${MESA_REPO} @ ${MESA_REF}) ===="
+if [ -d "${SRC}/.git" ]; then
+  git -C "$SRC" fetch --depth 1 origin "$MESA_REF"
+  git -C "$SRC" reset --hard FETCH_HEAD
+else
+  rm -rf "$SRC"
+  git clone --depth 1 --branch "$MESA_REF" "$MESA_REPO" "$SRC"
+fi
+echo "Mesa commit: $(git -C "$SRC" rev-parse --short HEAD)"
+MESA_VER="$(cat "${SRC}/VERSION" 2>/dev/null || echo unknown)"
+echo "Mesa version: ${MESA_VER}"
 
-# --- 6. Pag-validate at pag-package ---
-echo ">>> [6/6] Vine-validate at pine-package ang driver..."
-./scripts/validate-binary.sh --abi android dist/android-g610-v10-csf/libvulkan_panfrost.so || true
-./scripts/package-android-adpkg.sh --profile g610-v10-csf
+# ------------------------------ 3. Host tools -------------------------------
+# mesa_clc / precomp compiler ay tumatakbo sa host habang nagko-cross-compile.
+echo "==== [3/6] Host tools (mesa_clc) ===="
+HOST_OPTS=(--prefix "$HOST_PREFIX" -Dbuildtype=release)
+add_opt HOST_OPTS platforms ""
+add_opt HOST_OPTS glx disabled
+add_opt HOST_OPTS egl disabled
+add_opt HOST_OPTS gbm disabled
+add_opt HOST_OPTS opengl false
+add_opt HOST_OPTS gles1 disabled
+add_opt HOST_OPTS gles2 disabled
+add_opt HOST_OPTS gallium-drivers ""
+add_opt HOST_OPTS vulkan-drivers ""
+add_opt HOST_OPTS vulkan-layers ""
+add_opt HOST_OPTS llvm enabled
+add_opt HOST_OPTS valgrind disabled
+add_opt HOST_OPTS libunwind disabled
+add_opt HOST_OPTS lmsensors disabled
+add_opt HOST_OPTS build-tests false
+add_opt HOST_OPTS mesa-clc enabled
+add_opt HOST_OPTS install-mesa-clc true
+add_opt HOST_OPTS precomp-compiler enabled
+add_opt HOST_OPTS install-precomp-compiler true
 
-# --- 7. Pag-save ng final ZIP ---
-echo ">>> [7/7] Sinasave ang final ZIP sa $OUT_DIR..."
-find dist -name "*.zip" -exec cp {} "$OUT_DIR/PanVK-Mali-v${BUILD_VERSION}.zip" \;
-echo ">>> TAPOS NA! File saved sa: $OUT_DIR/PanVK-Mali-v${BUILD_VERSION}.zip"
+NATIVE_FILE="${WORKDIR}/native.ini"
+cat > "$NATIVE_FILE" <<EOF
+[binaries]
+llvm-config = 'llvm-config-20'
+EOF
+
+NEED_HOST=0
+has_opt mesa-clc && NEED_HOST=1
+if [ "$NEED_HOST" = "1" ]; then
+  rm -rf "$HOST_BUILD" "$HOST_PREFIX"
+  (
+    cd "$SRC"
+    CC=clang-20 CXX=clang++-20 \
+      meson setup "$HOST_BUILD" "${HOST_OPTS[@]}" --native-file "$NATIVE_FILE"
+    ninja -C "$HOST_BUILD" install
+  )
+  export PATH="${HOST_PREFIX}/bin:${PATH}"
+  which mesa_clc || true
+fi
+
+# ------------------------------ 4. Cross file -------------------------------
+echo "==== [4/6] Cross file ===="
+CCACHE_PREFIX=""
+if command -v ccache >/dev/null 2>&1; then CCACHE_PREFIX="'ccache', "; fi
+
+CROSS_FILE="${WORKDIR}/android-aarch64.ini"
+cat > "$CROSS_FILE" <<EOF
+[binaries]
+c = [${CCACHE_PREFIX}'${TC}/bin/aarch64-linux-android${API_LEVEL}-clang']
+cpp = [${CCACHE_PREFIX}'${TC}/bin/aarch64-linux-android${API_LEVEL}-clang++']
+ar = '${TC}/bin/llvm-ar'
+strip = '${TC}/bin/llvm-strip'
+ranlib = '${TC}/bin/llvm-ranlib'
+nm = '${TC}/bin/llvm-nm'
+objcopy = '${TC}/bin/llvm-objcopy'
+c_ld = 'lld'
+cpp_ld = 'lld'
+pkg-config = '/usr/bin/pkg-config'
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8'
+endian = 'little'
+
+[built-in options]
+c_args = ['-O2', '-fno-semantic-interposition']
+cpp_args = ['-O2', '-fno-semantic-interposition']
+cpp_link_args = ['-static-libstdc++']
+
+[properties]
+needs_exe_wrapper = true
+EOF
+
+# ------------------------------ 5. Build ------------------------------------
+echo "==== [5/6] Meson setup + ninja (PanVK, profile: ${BUILD_PROFILE}) ===="
+OPTS=(--cross-file "$CROSS_FILE" --native-file "$NATIVE_FILE" -Dbuildtype=release -Db_ndebug=true)
+add_opt OPTS platforms android
+add_opt OPTS platform-sdk-version "$SDK_VERSION"
+add_opt OPTS android-stub true
+add_opt OPTS android-libbacktrace disabled
+add_opt OPTS vulkan-drivers panfrost
+add_opt OPTS gallium-drivers ""
+add_opt OPTS vulkan-layers ""
+add_opt OPTS glx disabled
+add_opt OPTS egl disabled
+add_opt OPTS gbm disabled
+add_opt OPTS opengl false
+add_opt OPTS gles1 disabled
+add_opt OPTS gles2 disabled
+add_opt OPTS xlib-lease disabled
+add_opt OPTS llvm disabled
+add_opt OPTS valgrind disabled
+add_opt OPTS libunwind disabled
+add_opt OPTS lmsensors disabled
+add_opt OPTS zstd disabled
+add_opt OPTS build-tests false
+add_opt OPTS tools ""
+if [ "$NEED_HOST" = "1" ]; then
+  add_opt OPTS mesa-clc system
+  add_opt OPTS precomp-compiler system
+fi
+
+rm -rf "$BUILD"
+(
+  cd "$SRC"
+  meson setup "$BUILD" "${OPTS[@]}" \
+    --force-fallback-for=expat,libdrm,zlib \
+    --wrap-mode=default
+  ninja -C "$BUILD" -j"$(nproc)"
+)
+
+# ------------------------------ 6. Package ----------------------------------
+echo "==== [6/6] Package ===="
+SO="$(find "$BUILD" -type f -name 'libvulkan_panfrost.so' | head -n 1)"
+[ -n "$SO" ] || { echo "libvulkan_panfrost.so hindi nahanap"; find "$BUILD" -name '*.so' | head; exit 1; }
+
+LIB_NAME="vulkan.panvk.so"
+rm -rf "$PKG"
+mkdir -p "$PKG"
+cp "$SO" "${PKG}/${LIB_NAME}"
+"${TC}/bin/llvm-strip" --strip-unneeded "${PKG}/${LIB_NAME}"
+patchelf --set-soname "$LIB_NAME" "${PKG}/${LIB_NAME}"
+
+cat > "${PKG}/meta.json" <<EOF
+{
+  "schemaVersion": 1,
+  "name": "Mali PanVK ${BUILD_VERSION} (${BUILD_PROFILE})",
+  "description": "Mesa PanVK ${MESA_VER} @ $(git -C "$SRC" rev-parse --short HEAD), profile ${BUILD_PROFILE}",
+  "author": "github-actions",
+  "packageVersion": "1",
+  "vendor": "Mesa",
+  "driverVersion": "${BUILD_VERSION}",
+  "minApi": ${API_LEVEL},
+  "libraryName": "${LIB_NAME}"
+}
+EOF
+
+ZIP="${OUT}/PanVK-v${BUILD_VERSION}-${BUILD_PROFILE}.zip"
+rm -f "$ZIP"
+(cd "$PKG" && zip -9 -r "$ZIP" .)
+ls -lh "$OUT"
+echo "DONE: $ZIP"
