@@ -7,8 +7,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Clone Box64
-        run: git clone --depth=1 https://github.com
+      - name: Checkout Box64
+        uses: actions/checkout@v4
+        with:
+          repository: ptitSeb/box64
+          path: box64
 
       - name: Install Dependencies
         run: |
