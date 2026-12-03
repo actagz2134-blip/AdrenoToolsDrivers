@@ -50,7 +50,11 @@ on_error() {
       echo
       echo "=================== NINJA FAILURE: $NLOG ==================="
       if grep -q "FAILED:" "$NLOG"; then
-        grep -n -m1 -A25 "FAILED:" "$NLOG" | cut -c1-300 || true
+        echo "--- failed target / command (pinaikli) ---"
+        grep -m1 -A1 "FAILED:" "$NLOG" | cut -c1-220 || true
+        echo "--- compiler output (ang totoong error) ---"
+        awk '/FAILED:/{f=1;n=0} f{n++; if(n>2) print} /^\[[0-9]+\/[0-9]+\]/{if(f&&n>2) exit}' "$NLOG" \
+          | grep -v "^\[" | cut -c1-200 | head -n 30 || true
       else
         tail -n 25 "$NLOG" | cut -c1-300 || true
       fi
