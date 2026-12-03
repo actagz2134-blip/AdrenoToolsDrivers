@@ -1,192 +1,63 @@
-name: Build Box64 - 8 Elite STABLE (Winlator Bionic)
+name: Build Box64 8 Elite (WCP)
 
 on:
   workflow_dispatch:
-    inputs:
-      box64_ref:
-        description: 'Box64 tag/commit. "latest-tag" = newest official release (more stable than main)'
-        required: true
-        default: 'latest-tag'
-      elite_variant:
-        description: 'CPU variant (SDORYON1 = 8 Elite; NONE = generic ARM64 dynarec)'
-        type: choice
-        required: true
-        default: 'SDORYON1'
-        options:
-          - SDORYON1
-          - NONE
-      box32:
-        description: 'Enable BOX32 (32-bit game support)'
-        type: choice
-        required: true
-        default: 'ON'
-        options:
-          - 'ON'
-          - 'OFF'
-      base_package_url:
-        description: 'OPTIONAL but recommended: direct URL of a Box64 package that already installs OK in your Winlator (.wcp/.tzst). Its profile.json is reused.'
-        required: false
-        default: ''
-
-env:
-  BOX64_REF: ${{ github.event.inputs.box64_ref }}
-  VARIANT: ${{ github.event.inputs.elite_variant }}
-  BOX32: ${{ github.event.inputs.box32 }}
-  BASE_URL: ${{ github.event.inputs.base_package_url }}
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Install dependencies
+      - name: Clone Box64
+        run: git clone --depth=1 https://github.com
+
+      - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build zstd xz-utils python3 git file curl
+          sudo apt-get install -y cmake ninja-build zstd
 
-      - name: Setup Android NDK r27c
+      - name: Setup NDK
         uses: nttld/setup-ndk@v1
-        id: setup-ndk
+        id: ndk
         with:
           ndk-version: r27c
-          add-to-path: false
 
-      - name: Clone Box64 and select version
+      - name: Compile Box64 (Oryon 8 Elite)
         run: |
-          git clone https://github.com/ptitSeb/box64
-          cd box64
-          if [ "$BOX64_REF" = "latest-tag" ]; then
-            REF=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
-          else
-            REF="$BOX64_REF"
-          fi
-          echo "Using Box64 ref: $REF"
-          git checkout "$REF"
-          echo "BOX64_TAG=$REF" >> "$GITHUB_ENV"
-          echo "BOX64_COMMIT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
-
-      - name: Check variant exists in this Box64 version
-        run: |
-          cd box64
-          if [ "$VARIANT" != "NONE" ] && ! grep -rqw "$VARIANT" CMakeLists.txt; then
-            echo "::error::Variant $VARIANT not found in Box64 $BOX64_TAG. Use NONE or another version."
-            exit 1
-          fi
-
-      - name: Configure & build
-        run: |
-          cd box64
-          mkdir build && cd build
-          VARIANT_FLAG=""
-          if [ "$VARIANT" != "NONE" ]; then VARIANT_FLAG="-D${VARIANT}=1"; fi
-
+          mkdir -p box64/build
+          cd box64/build
           cmake .. \
-            -DCMAKE_TOOLCHAIN_FILE=${{ steps.setup-ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-29 \
             -DANDROID=1 \
             -DARM_DYNAREC=ON \
-            $VARIANT_FLAG \
-            -DBOX32=$BOX32 \
+            -DSDORYON1=1 \
+            -DBOX32=ON \
             -DCMAKE_BUILD_TYPE=Release \
             -GNinja
-          ninja -j"$(nproc)"
-          "${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" box64
+          ninja -j$(nproc)
 
-      - name: Verify binary
+      - name: Create Valid WCP Package
         run: |
-          file box64/build/box64
-          readelf -d box64/build/box64 | grep NEEDED || true
-
-      - name: Package (reuse known-good package if URL given)
-        run: |
-          LABEL="${BOX64_TAG}-${VARIANT}-stable"
-          mkdir -p out
-
-          if [ -n "$BASE_URL" ]; then
-            echo "Repackaging into base package structure"
-            curl -L --fail -o base.pkg "$BASE_URL"
-            file -b base.pkg
-            mkdir base && tar -xf base.pkg -C base
-
-            OLD=$(find base -type f -name box64 | head -n 1)
-            if [ -z "$OLD" ]; then
-              echo "::error::No 'box64' binary found inside the base package. Contents:"
-              find base -type f
-              exit 1
-            fi
-            echo "Replacing: $OLD"
-            cp box64/build/box64 "$OLD"
-            chmod +x "$OLD"
-
-            PROFILE=$(find base -type f -name profile.json | head -n 1 || true)
-            if [ -n "$PROFILE" ]; then
-              PROFILE="$PROFILE" python3 - <<'PY'
-          import json, os
-          p = os.environ["PROFILE"]
-          d = json.load(open(p))
-          d["versionName"] = os.environ["LABEL"]
-          d["versionCode"] = int(d.get("versionCode", 0)) + 1
-          d["description"] = "Box64 " + os.environ["BOX64_TAG"] + " (" + os.environ["BOX64_COMMIT"] + ") " + os.environ["VARIANT"]
-          json.dump(d, open(p, "w"), indent=2)
-          PY
-              ROOT=$(dirname "$PROFILE")
-            else
-              ROOT=base
-            fi
-
-            T=$(file -b base.pkg)
-            case "$T" in
-              *XZ*) COMP=xz ;;
-              *gzip*) COMP=gzip ;;
-              *) COMP=zstd ;;
-            esac
-            echo "Compression: $COMP"
-            (cd "$ROOT" && tar -I "$COMP" -cf "$GITHUB_WORKSPACE/out/Box64-${LABEL}.wcp" *)
-            cp "out/Box64-${LABEL}.wcp" "out/Box64-${LABEL}.tzst"
-          else
-            echo "::warning::No base_package_url given. Using a GUESSED profile.json - may fail with ERROR_UNTRUSTPROFILE."
-            mkdir -p package/usr/local/bin
-            cp box64/build/box64 package/usr/local/bin/
-            chmod +x package/usr/local/bin/box64
-            cat > package/profile.json <<EOF
+          mkdir -p package/bin
+          cp box64/build/box64 package/bin/
+          
+          cat << 'EOF' > package/profile.json
           {
             "type": "Box64",
-            "versionName": "${LABEL}",
+            "versionName": "0.4.5-8Elite-Custom",
             "versionCode": 1,
-            "description": "Box64 ${BOX64_TAG} (${BOX64_COMMIT}) ${VARIANT}",
-            "files": [
-              { "source": "usr/local/bin/box64", "target": "\${localbin}/box64" }
-            ]
+            "description": "Custom Box64 SDORYON1 Build for Snapdragon 8 Elite",
+            "files": []
           }
           EOF
-            (cd package && tar -I zstd -cf "../out/Box64-${LABEL}.wcp" *)
-            cp "out/Box64-${LABEL}.wcp" "out/Box64-${LABEL}.tzst"
-          fi
+          
+          cd package
+          tar --zstd -cf ../Box64-8Elite-Custom.wcp *
 
-          # Raw binary too, for manual replacement/testing
-          cp box64/build/box64 "out/box64-${LABEL}"
-
-      - name: Write recommended env presets
-        run: |
-          cat > out/box64-8elite-presets.txt <<'EOF'
-          # ===== STABLE (start here) =====
-          BOX64_DYNAREC_BIGBLOCK=1
-          BOX64_DYNAREC_SAFEFLAGS=1
-          BOX64_DYNAREC_STRONGMEM=1
-          BOX64_DYNAREC_FASTNAN=1
-          BOX64_DYNAREC_FASTROUND=1
-
-          # ===== FASTER (only if STABLE runs fine; revert if crash/glitch) =====
-          BOX64_DYNAREC_BIGBLOCK=2
-          BOX64_DYNAREC_SAFEFLAGS=0
-          BOX64_DYNAREC_STRONGMEM=0
-          BOX64_DYNAREC_FASTNAN=1
-          BOX64_DYNAREC_FASTROUND=1
-          EOF
-
-      - name: Upload artifact
+      - name: Upload WCP Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Box64-8Elite-Stable
-          path: out/*
+          name: Box64-8Elite-WCP
+          path: Box64-8Elite-Custom.wcp
           
