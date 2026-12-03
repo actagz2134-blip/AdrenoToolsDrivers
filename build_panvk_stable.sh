@@ -66,6 +66,11 @@ on_error() {
 }
 trap on_error ERR
 
+# Diagnostic: kung biglang huminto nang walang mensahe, ipapakita kung anong command ang huli
+PREV_CMD=""; LAST_CMD=""
+trap 'PREV_CMD="$LAST_CMD"; LAST_CMD="$BASH_COMMAND"' DEBUG
+trap 'echo "[script exit rc=$?] huling command: ${PREV_CMD}"' EXIT
+
 # ----------------------------- Helpers --------------------------------------
 # Tingnan kung may option ang meson sa Mesa na ito (iwas "Unknown option")
 has_opt() {
@@ -193,10 +198,15 @@ if [ "$NEED_HOST" = "1" ]; then
   # Kung hindi na-install ang mga host tool, kunin mula sa build dir
   for T in mesa_clc panfrost_compile vtn_bindgen2 mesa_clc_precomp; do
     if [ ! -x "${HOST_PREFIX}/bin/${T}" ]; then
-      F="$(find "$HOST_BUILD" -type f -name "$T" -perm -u+x 2>/dev/null | head -n 1)"
-      [ -n "$F" ] && cp -v "$F" "${HOST_PREFIX}/bin/${T}"
+      F="$(find "$HOST_BUILD" -type f -name "$T" -perm -u+x 2>/dev/null | head -n 1 || true)"
+      if [ -n "$F" ]; then
+        cp -v "$F" "${HOST_PREFIX}/bin/${T}"
+      else
+        echo "[info] ${T} hindi nahanap (okay lang kung hindi kailangan)"
+      fi
     fi
   done
+  echo "[host build done]"
   export PATH="${HOST_PREFIX}/bin:${PATH}"
   echo "Host tools:"; ls -l "${HOST_PREFIX}/bin" || true
   which mesa_clc || true
