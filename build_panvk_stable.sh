@@ -117,7 +117,14 @@ add_opt HOST_OPTS opengl false
 add_opt HOST_OPTS gles1 disabled
 add_opt HOST_OPTS gles2 disabled
 add_opt HOST_OPTS gallium-drivers ""
-add_opt HOST_OPTS vulkan-drivers ""
+# panfrost_compile (host tool): sa bagong Mesa ay galing sa -Dtools=panfrost;
+# kung walang ganoong choice, i-enable ang panfrost vulkan sa host.
+if grep -A12 "'tools'" "${SRC}/meson.options" "${SRC}/meson_options.txt" 2>/dev/null | grep -q "'panfrost'"; then
+  add_opt HOST_OPTS tools panfrost
+  add_opt HOST_OPTS vulkan-drivers ""
+else
+  add_opt HOST_OPTS vulkan-drivers panfrost
+fi
 add_opt HOST_OPTS vulkan-layers ""
 add_opt HOST_OPTS llvm enabled
 add_opt HOST_OPTS valgrind disabled
@@ -145,8 +152,20 @@ if [ "$NEED_HOST" = "1" ]; then
       meson setup "$HOST_BUILD" "${HOST_OPTS[@]}" --native-file "$NATIVE_FILE"
     ninja -C "$HOST_BUILD" install
   )
+  mkdir -p "${HOST_PREFIX}/bin"
+  # Kung hindi na-install ang mga host tool, kunin mula sa build dir
+  for T in mesa_clc panfrost_compile vtn_bindgen2 mesa_clc_precomp; do
+    if [ ! -x "${HOST_PREFIX}/bin/${T}" ]; then
+      F="$(find "$HOST_BUILD" -type f -name "$T" -perm -u+x 2>/dev/null | head -n 1)"
+      [ -n "$F" ] && cp -v "$F" "${HOST_PREFIX}/bin/${T}"
+    fi
+  done
   export PATH="${HOST_PREFIX}/bin:${PATH}"
+  echo "Host tools:"; ls -l "${HOST_PREFIX}/bin" || true
   which mesa_clc || true
+  which panfrost_compile || echo "WARNING: panfrost_compile wala pa rin"
+  echo "--- src/panfrost/clc/meson.build (head) ---"
+  sed -n '1,40p' "${SRC}/src/panfrost/clc/meson.build" || true
 fi
 
 # ------------------------------ 4. Cross file -------------------------------
