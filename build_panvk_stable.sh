@@ -3,11 +3,10 @@ set -euo pipefail
 
 # =========================================================
 # PanVK Kbase Stable Builder (Mali GPU v6-v14)
-# Batay sa zenithblue-oss/panvk-kbase-android workflow
 # =========================================================
 
 BUILD_VERSION="${BUILD_VERSION:-1.0}"
-NDK_VER="r29" # Inirerekomenda ang NDK 29 base sa kanilang build config
+NDK_VER="r29"
 SDK_VER="34"
 BASE_WORKDIR="$(pwd)"
 WORKDIR="$BASE_WORKDIR/panvk_stable_workdir"
@@ -26,15 +25,35 @@ fi
 export ANDROID_NDK_HOME="$WORKDIR/android-ndk-$NDK_VER"
 TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 
-# --- 2. Pag-clone ng Stable Source ---
+# --- 2. Pag-clone ng Stable Source (may retry logic) ---
 echo ">>> [2/6] Kinukuha ang pinaka-stable na source (zenithblue-oss)..."
 if [ ! -d "panvk-kbase-android" ]; then
-    git clone --depth 1 https://github.com/zenithblue-oss/panvk-kbase-android.git
+    # Mag-configure ng git para mas stable ang koneksyon
+    git config --global http.version HTTP/1.1
+    git config --global http.postBuffer 524288000 # 500MB buffer
+    
+    # Subukang i-clone, ulitin hanggang 3 beses kung maputol
+    max_retries=3
+    for i in $(seq 1 $max_retries); do
+        echo "Attempt $i of $max_retries..."
+        if git clone --depth 1 https://github.com/zenithblue-oss/panvk-kbase-android.git; then
+            break
+        else
+            echo "Clone failed. Retrying in 10 seconds..."
+            rm -rf panvk-kbase-android # Linisin ang sirang download
+            sleep 10
+        fi
+        if [ $i -eq $max_retries ]; then
+            echo "ERROR: Hindi ma-clone ang repository pagkatapos ng $max_retries attempts."
+            exit 1
+        fi
+    done
 fi
 cd panvk-kbase-android
 
 # --- 3. Pag-fetch at pag-patch ng Mesa ---
 echo ">>> [3/6] Inihahanda ang Mesa source at patches..."
+# Ang fetch-mesa.sh ay gagamitin din ang na-configure na git settings
 ./scripts/fetch-mesa.sh
 ./scripts/apply-patches.sh --profile g610-v10-csf 
 
