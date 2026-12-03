@@ -54,10 +54,11 @@ echo ">>> [3/6] Inihahanda ang Mesa source at patches..."
 ./scripts/fetch-mesa.sh
 ./scripts/apply-patches.sh --profile g610-v10-csf
 
-# --- 4. PATCH: Idinadagdag ang mga nawawalang flag sa build-android.sh ---
-echo ">>> [4/6] Pine-patch ang build-android.sh para sa PanVK tools..."
-# Idinadagdag ang -Dtools=panfrost at -Dinstall-precomp-compiler=true
-sed -i 's/-Dprecomp-compiler=system/-Dprecomp-compiler=system -Dtools=panfrost -Dinstall-precomp-compiler=true/' ./scripts/build-android.sh
+# --- 4. PATCH: I-disable ang X11 at i-enable ang PanVK tools ---
+echo ">>> [4/6] Pine-patch ang build-android.sh para sa Android-only build..."
+# 1. I-disable ang X11 (dahilan ng error sa wsi_common_x11)
+# 2. Idagdag ang PanVK tools (tools=panfrost, install-precomp-compiler)
+sed -i 's/-Dplatforms=android/-Dplatforms=android -Dx11=disabled -Dtools=panfrost -Dinstall-precomp-compiler=true/' ./scripts/build-android.sh
 
 # --- 5. Pag-build gamit ang optimized flags at tamang linker ---
 echo ">>> [5/6] Kinokompile ang driver (Release mode with LTO)..."
