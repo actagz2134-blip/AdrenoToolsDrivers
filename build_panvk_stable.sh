@@ -147,10 +147,30 @@ add_opt HOST_OPTS install-mesa-clc true
 add_opt HOST_OPTS precomp-compiler enabled
 add_opt HOST_OPTS install-precomp-compiler true
 
+# Pilitin ang LLVM/clang 20 (default sa Ubuntu 24.04 ay 18 -> header mismatch)
+SHIM="${WORKDIR}/llvm20-shim"
+rm -rf "$SHIM"; mkdir -p "$SHIM"
+for T in clang clang++ clang-cpp llvm-config llvm-spirv llvm-as llvm-dis opt llc \
+         llvm-link llvm-ar llvm-nm llvm-strip llvm-objcopy; do
+  if   [ -x "/usr/lib/llvm-20/bin/${T}" ]; then ln -sf "/usr/lib/llvm-20/bin/${T}" "${SHIM}/${T}"
+  elif command -v "${T}-20" >/dev/null 2>&1; then ln -sf "$(command -v "${T}-20")" "${SHIM}/${T}"
+  fi
+done
+export PATH="${SHIM}:${PATH}"
+echo "clang  : $(clang --version | head -n1)"
+echo "resdir : $(clang -print-resource-dir)"
+echo "llvm   : $(llvm-config --version)"
+case "$(clang -print-resource-dir)" in
+  *llvm-20*|*/clang/20*) ;;
+  *) echo "WARNING: clang resource dir hindi 20!";;
+esac
+
 NATIVE_FILE="${WORKDIR}/native.ini"
 cat > "$NATIVE_FILE" <<EOF
 [binaries]
-llvm-config = 'llvm-config-20'
+llvm-config = '${SHIM}/llvm-config'
+clang = '${SHIM}/clang'
+llvm-spirv = '${SHIM}/llvm-spirv'
 EOF
 
 NEED_HOST=0
