@@ -75,12 +75,12 @@ done
 # --- 4. PATCH: Ayusin ang build-android.sh para sa tamang linker flags ---
 echo ">>> [4/6] Pine-patch ang build-android.sh..."
 # Inaayos natin ang script para idagdag ang mga kinakailangang flag sa meson setup
-# 1. --build-id para sa UUID (ayon sa commit c282a40)
+# 1. --build-id para sa UUID
 # 2. -Dtools=panfrost at -Dinstall-precomp-compiler=true para sa PanVK
 # 3. -Dprecomp-compiler=system
 # 4. -Dc_ld=lld at -Dcpp_ld=lld
-# 5. -Dx11=disabled at -Dglx=disabled
-sed -i 's|meson setup|meson setup -Dc_link_args="-Wl,--build-id" -Dcpp_link_args="-Wl,--build-id" -Dtools=panfrost -Dinstall-precomp-compiler=true -Dprecomp-compiler=system -Dc_ld=lld -Dcpp_ld=lld -Dx11=disabled -Dglx=disabled|' ./scripts/build-android.sh
+# 5. -Dglx=disabled at -Dxlib-lease=disabled (TANGGALIN ang -Dx11=disabled)
+sed -i 's|meson setup|meson setup -Dc_link_args="-Wl,--build-id" -Dcpp_link_args="-Wl,--build-id" -Dtools=panfrost -Dinstall-precomp-compiler=true -Dprecomp-compiler=system -Dc_ld=lld -Dcpp_ld=lld -Dglx=disabled -Dxlib-lease=disabled|' ./scripts/build-android.sh
 
 # --- 5. Pag-build ---
 echo ">>> [5/6] Kinokompile ang driver..."
