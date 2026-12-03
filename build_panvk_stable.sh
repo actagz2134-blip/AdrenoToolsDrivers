@@ -74,6 +74,24 @@ fi
 TC="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64"
 [ -x "${TC}/bin/aarch64-linux-android${API_LEVEL}-clang" ] || { echo "NDK toolchain missing"; exit 1; }
 
+# ------------------------------ 1b. Rust ------------------------------------
+# Bagong Mesa ay humihingi ng rustc + bindgen (cross: aarch64-linux-android)
+echo "==== [1b/6] Rust toolchain ===="
+export RUSTUP_HOME="${WORKDIR}/rustup"
+export CARGO_HOME="${WORKDIR}/cargo"
+export PATH="${CARGO_HOME}/bin:${PATH}"
+if [ ! -x "${CARGO_HOME}/bin/rustc" ]; then
+  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+    sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
+fi
+rustup target add aarch64-linux-android
+if ! command -v bindgen >/dev/null 2>&1; then
+  cargo install --locked bindgen-cli
+fi
+export LIBCLANG_PATH="/usr/lib/llvm-20/lib"
+rustc --version
+bindgen --version
+
 # ------------------------------ 2. Mesa source ------------------------------
 echo "==== [2/6] Mesa source (${MESA_REPO} @ ${MESA_REF}) ===="
 if [ -d "${SRC}/.git" ]; then
@@ -148,6 +166,9 @@ nm = '${TC}/bin/llvm-nm'
 objcopy = '${TC}/bin/llvm-objcopy'
 c_ld = 'lld'
 cpp_ld = 'lld'
+rust = ['${CARGO_HOME}/bin/rustc', '--target', 'aarch64-linux-android']
+rust_ld = '${TC}/bin/aarch64-linux-android${API_LEVEL}-clang'
+bindgen = '${CARGO_HOME}/bin/bindgen'
 pkg-config = '/usr/bin/pkg-config'
 
 [host_machine]
