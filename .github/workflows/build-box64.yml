@@ -1,1 +1,195 @@
+name: Build Box64 - Snapdragon 8 Elite (Stable)
 
+on:
+  workflow_dispatch:
+    inputs:
+      elite_variant:
+        description: 'CPU variant (SDORYON1 = 8 Elite; NONE = generic ARM64 dynarec)'
+        type: choice
+        required: true
+        default: 'SDORYON1'
+        options:
+          - SDORYON1
+          - SD8EG5
+          - NONE
+      winlator_type:
+        description: 'Winlator type (BIONIC = Cmod/Bionic, GLIBC = Frost/Glibc)'
+        type: choice
+        required: true
+        default: 'BIONIC'
+        options:
+          - BIONIC
+          - GLIBC
+      box64_ref:
+        description: 'Box64 tag/branch/commit (pin a known-good one for stability)'
+        required: true
+        default: 'main'
+
+env:
+  VARIANT: ${{ github.event.inputs.elite_variant }}
+  BOX64_REF: ${{ github.event.inputs.box64_ref }}
+
+jobs:
+  # ---------------------------------------------------------------
+  # BIONIC build (Winlator Cmod / Bionic) - Android NDK
+  # ---------------------------------------------------------------
+  build-bionic:
+    if: ${{ github.event.inputs.winlator_type == 'BIONIC' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build zstd python3 git file
+
+      - name: Setup Android NDK r27c
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+          add-to-path: false
+
+      - name: Clone Box64
+        run: |
+          git clone https://github.com/ptitSeb/box64
+          cd box64
+          git checkout "$BOX64_REF"
+          echo "BOX64_COMMIT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      - name: Check variant exists in this Box64 version
+        run: |
+          cd box64
+          if [ "$VARIANT" != "NONE" ] && ! grep -rqw "$VARIANT" CMakeLists.txt; then
+            echo "::error::Variant $VARIANT not found in this Box64 version's CMakeLists.txt. Pick another variant/commit."
+            exit 1
+          fi
+
+      - name: Configure & build (Bionic)
+        run: |
+          cd box64
+          mkdir build && cd build
+          VARIANT_FLAG=""
+          if [ "$VARIANT" != "NONE" ]; then VARIANT_FLAG="-D${VARIANT}=1"; fi
+
+          cmake .. \
+            -DCMAKE_TOOLCHAIN_FILE=${{ steps.setup-ndk.outputs.ndk-path }}/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DANDROID=1 \
+            -DARM_DYNAREC=ON \
+            $VARIANT_FLAG \
+            -DBOX32=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -GNinja
+          ninja -j"$(nproc)"
+
+          "${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" box64
+
+      - name: Verify binary
+        run: |
+          file box64/build/box64
+          readelf -d box64/build/box64 | grep NEEDED || true
+
+      - name: Package (.tzst + .wcp)
+        run: |
+          NAME="Box64-${VARIANT}-BIONIC-${BOX64_COMMIT}"
+          mkdir -p package/usr/local/bin
+          cp box64/build/box64 package/usr/local/bin/
+          chmod +x package/usr/local/bin/box64
+          # Cmod-style profile (compare with a known-good Box64 package if your app rejects it)
+          cat > package/profile.json <<EOF
+          {
+            "type": "Box64",
+            "versionName": "${BOX64_COMMIT}-${VARIANT}",
+            "versionCode": 1,
+            "description": "Box64 ${BOX64_COMMIT} (${VARIANT}) Bionic",
+            "files": [
+              { "source": "usr/local/bin/box64", "target": "\${localbin}/box64" }
+            ]
+          }
+          EOF
+          cd package
+          tar -I zstd -cf "../${NAME}.tzst" *
+          tar -I zstd -cf "../${NAME}.wcp" *
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Box64-${{ github.event.inputs.elite_variant }}-BIONIC
+          path: |
+            Box64-*.tzst
+            Box64-*.wcp
+
+  # ---------------------------------------------------------------
+  # GLIBC build (Winlator Frost / Glibc) - built on older glibc (22.04)
+  # so the binary doesn't require a newer glibc than the rootfs has
+  # ---------------------------------------------------------------
+  build-glibc:
+    if: ${{ github.event.inputs.winlator_type == 'GLIBC' }}
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            git cmake ninja-build zstd python3 file binutils \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu
+
+      - name: Clone Box64
+        run: |
+          git clone https://github.com/ptitSeb/box64
+          cd box64
+          git checkout "$BOX64_REF"
+          echo "BOX64_COMMIT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      - name: Check variant exists in this Box64 version
+        run: |
+          cd box64
+          if [ "$VARIANT" != "NONE" ] && ! grep -rqw "$VARIANT" CMakeLists.txt; then
+            echo "::error::Variant $VARIANT not found in this Box64 version's CMakeLists.txt. Pick another variant/commit."
+            exit 1
+          fi
+
+      - name: Configure & build (Glibc, aarch64 cross)
+        run: |
+          cd box64
+          mkdir build && cd build
+          VARIANT_FLAG=""
+          if [ "$VARIANT" != "NONE" ]; then VARIANT_FLAG="-D${VARIANT}=1"; fi
+
+          cmake .. \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+            -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+            -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+            -DARM_DYNAREC=ON \
+            $VARIANT_FLAG \
+            -DBOX32=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -GNinja
+          ninja -j"$(nproc)"
+
+          aarch64-linux-gnu-strip box64
+
+      - name: Verify binary + required glibc version
+        run: |
+          file box64/build/box64
+          echo "Highest GLIBC symbol required:"
+          aarch64-linux-gnu-objdump -T box64/build/box64 | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1
+
+      - name: Package (.tzst)
+        run: |
+          NAME="Box64-${VARIANT}-GLIBC-${BOX64_COMMIT}"
+          mkdir -p package/usr/local/bin
+          cp box64/build/box64 package/usr/local/bin/
+          chmod +x package/usr/local/bin/box64
+          cd package
+          tar -I zstd -cf "../${NAME}.tzst" *
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Box64-${{ github.event.inputs.elite_variant }}-GLIBC
+          path: Box64-*.tzst
+          
