@@ -54,20 +54,24 @@ echo ">>> [3/6] Inihahanda ang Mesa source at patches..."
 ./scripts/fetch-mesa.sh
 ./scripts/apply-patches.sh --profile g610-v10-csf
 
-# --- 4. Pag-build gamit ang optimized flags at tamang linker ---
-echo ">>> [4/6] Kinokompile ang driver (Release mode with LTO)..."
+# --- 4. PATCH: Idinadagdag ang mga nawawalang flag sa build-android.sh ---
+echo ">>> [4/6] Pine-patch ang build-android.sh para sa PanVK tools..."
+# Idinadagdag ang -Dtools=panfrost at -Dinstall-precomp-compiler=true
+sed -i 's/-Dprecomp-compiler=system/-Dprecomp-compiler=system -Dtools=panfrost -Dinstall-precomp-compiler=true/' ./scripts/build-android.sh
+
+# --- 5. Pag-build gamit ang optimized flags at tamang linker ---
+echo ">>> [5/6] Kinokompile ang driver (Release mode with LTO)..."
 export CFLAGS="-O3 -pipe -flto -funroll-loops -fomit-frame-pointer"
 export CXXFLAGS="$CFLAGS"
-# Idinagdag ang mga kinakailangang flag para sa PanVK
-export MESON_ARGS="-Dtools=panfrost -Dinstall-precomp-compiler=true -Dprecomp-compiler=system -Dc_ld=lld -Dcpp_ld=lld"
+export MESON_ARGS="-Dc_ld=lld -Dcpp_ld=lld"
 ./scripts/build-android.sh --profile g610-v10-csf
 
-# --- 5. Pag-validate at pag-package ---
-echo ">>> [5/6] Vine-validate at pine-package ang driver..."
+# --- 6. Pag-validate at pag-package ---
+echo ">>> [6/6] Vine-validate at pine-package ang driver..."
 ./scripts/validate-binary.sh --abi android dist/android-g610-v10-csf/libvulkan_panfrost.so || true
 ./scripts/package-android-adpkg.sh --profile g610-v10-csf
 
-# --- 6. Pag-save ng final ZIP ---
-echo ">>> [6/6] Sinasave ang final ZIP sa $OUT_DIR..."
+# --- 7. Pag-save ng final ZIP ---
+echo ">>> [7/7] Sinasave ang final ZIP sa $OUT_DIR..."
 find dist -name "*.zip" -exec cp {} "$OUT_DIR/PanVK-Mali-v${BUILD_VERSION}.zip" \;
 echo ">>> TAPOS NA! File saved sa: $OUT_DIR/PanVK-Mali-v${BUILD_VERSION}.zip"
