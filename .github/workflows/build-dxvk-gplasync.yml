@@ -1,1 +1,125 @@
+name: Build DXVK-GPLAsync for Winlator (Stable)
 
+on:
+  workflow_dispatch:
+    inputs:
+      dxvk_ref:
+        description: 'DXVK tag (pin a release, e.g. v2.7.1). Must have a matching gplasync patch.'
+        required: true
+        default: 'v2.7.1'
+      package_type:
+        description: 'Winlator type (BIONIC = Cmod/Bionic, GLIBC = Frost/Glibc)'
+        type: choice
+        required: true
+        default: 'BIONIC'
+        options:
+          - BIONIC
+          - GLIBC
+
+env:
+  DXVK_REF: ${{ github.event.inputs.dxvk_ref }}
+  PKG_TYPE: ${{ github.event.inputs.package_type }}
+
+jobs:
+  build-dxvk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build glslang-tools mingw-w64 zstd git python3
+
+      - name: Set MinGW to POSIX threads
+        run: |
+          for t in x86_64 i686; do
+            sudo update-alternatives --set ${t}-w64-mingw32-gcc /usr/bin/${t}-w64-mingw32-gcc-posix || true
+            sudo update-alternatives --set ${t}-w64-mingw32-g++ /usr/bin/${t}-w64-mingw32-g++-posix || true
+          done
+
+      - name: Clone DXVK and GPLAsync patches
+        run: |
+          git clone https://github.com/doitsujin/dxvk
+          cd dxvk
+          git checkout "$DXVK_REF"
+          git submodule update --init --recursive
+          cd ..
+          git clone --depth=1 https://gitlab.com/Ph42oN/dxvk-gplasync
+
+      - name: Pick matching GPLAsync patch
+        run: |
+          VER="${DXVK_REF#v}"
+          echo "Looking for a patch matching DXVK $VER"
+          PATCH=$(ls dxvk-gplasync/patches/dxvk-gplasync-*.patch | grep -F "$VER" | sort -V | tail -n 1 || true)
+          if [ -z "$PATCH" ]; then
+            echo "::error::No gplasync patch found for $VER. Available patches:"
+            ls dxvk-gplasync/patches/
+            exit 1
+          fi
+          echo "PATCH=$PATCH" >> "$GITHUB_ENV"
+          echo "Using: $PATCH"
+
+      - name: Apply GPLAsync patch
+        run: |
+          cd dxvk
+          git apply --check "../$PATCH"
+          git apply "../$PATCH"
+
+      - name: Build DXVK (x64 + x32)
+        run: |
+          cd dxvk
+          ./package-release.sh "$DXVK_REF" ../dxvk-out --no-package
+
+      - name: Verify DLLs
+        run: |
+          OUT=$(find dxvk-out -maxdepth 1 -mindepth 1 -type d | head -n 1)
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          for a in x64 x32; do
+            test -n "$(ls $OUT/$a/*.dll 2>/dev/null)" || { echo "::error::No DLLs in $OUT/$a"; exit 1; }
+          done
+          ls -l $OUT/x64 $OUT/x32
+          file $OUT/x64/d3d11.dll $OUT/x32/d3d11.dll
+
+      - name: Package for Winlator (.tzst + .wcp)
+        run: |
+          NAME="DXVK-GPLAsync-${DXVK_REF}-${PKG_TYPE}"
+          mkdir -p package/system32 package/syswow64
+          cp $OUT/x64/*.dll package/system32/
+          cp $OUT/x32/*.dll package/syswow64/
+
+          # Cmod-style profile (compare with a known-good DXVK package if your app rejects it)
+          python3 - <<'PY'
+          import json, os
+          files = []
+          for d, var in (("system32", "${system32}"), ("syswow64", "${syswow64}")):
+              for f in sorted(os.listdir(f"package/{d}")):
+                  files.append({"source": f"{d}/{f}", "target": f"{var}/{f}"})
+          profile = {
+              "type": "DXVK",
+              "versionName": os.environ["DXVK_REF"].lstrip("v") + "-gplasync",
+              "versionCode": 1,
+              "description": "DXVK " + os.environ["DXVK_REF"] + " + GPLAsync",
+              "files": files,
+          }
+          json.dump(profile, open("package/profile.json", "w"), indent=2)
+          PY
+
+          # Recommended config (copy into the game folder as dxvk.conf if needed)
+          cat > "${NAME}.dxvk.conf" <<'EOF'
+          dxvk.enableAsync = True
+          dxvk.gplAsyncCache = True
+          dxvk.numCompilerThreads = 0
+          EOF
+
+          cd package
+          tar -I zstd -cf "../${NAME}.tzst" *
+          tar -I zstd -cf "../${NAME}.wcp" *
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DXVK-GPLAsync-${{ github.event.inputs.dxvk_ref }}
+          path: |
+            DXVK-GPLAsync-*.tzst
+            DXVK-GPLAsync-*.wcp
+            DXVK-GPLAsync-*.dxvk.conf
+            
