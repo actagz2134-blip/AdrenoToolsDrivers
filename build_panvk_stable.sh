@@ -292,12 +292,16 @@ rm -rf "$BUILD"
   echo "drm headers sa ${DRMINC}: $(ls "$DRMINC" | wc -l) files"
   [ -f "${DRMINC}/xf86drm.h" ] || { echo "ERROR: xf86drm.h wala sa host (install libdrm-dev)"; exit 1; }
 
+  # Tandaan: sa meson CLI, ang c_args ay hinihiwalay ng ESPASYO (hindi kuwit)
   EXTRA="-I${DRMINC}"
   LIBDRM_DIR="$(find "${SRC}/subprojects" -maxdepth 1 -type d -name 'libdrm-*' 2>/dev/null | head -n 1)"
-  [ -n "$LIBDRM_DIR" ] && echo "libdrm subproject: $LIBDRM_DIR" && EXTRA="${EXTRA},-I${LIBDRM_DIR}"
+  if [ -n "$LIBDRM_DIR" ]; then
+    echo "libdrm subproject: $LIBDRM_DIR"
+    EXTRA="${EXTRA} -I${LIBDRM_DIR}"
+  fi
   meson configure "$BUILD" \
-    "-Dc_args=-O2,-fno-semantic-interposition,${EXTRA}" \
-    "-Dcpp_args=-O2,-fno-semantic-interposition,${EXTRA}"
+    "-Dc_args=-O2 -fno-semantic-interposition ${EXTRA}" \
+    "-Dcpp_args=-O2 -fno-semantic-interposition ${EXTRA}"
   echo "c_args ngayon:"; meson configure "$BUILD" 2>/dev/null | grep -E "^ *c_args" || true
 
   ninja -C "$BUILD" -j"$(nproc)" 2>&1 | tee "${WORKDIR}/cross-ninja.log"
