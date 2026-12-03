@@ -21,14 +21,20 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Configure Git for Large Repositories
+        run: |
+          git config --global http.version HTTP/1.1
+          git config --global http.postBuffer 524288000
+          echo "Git configured for stability."
+
       - name: Install Build Dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y git ninja-build patchelf unzip wget zip ccache \
             python3-mako python3-yaml python3-pip glslang-tools bison flex \
             libdrm-dev libx11-dev libxrandr-dev libwayland-dev libzstd-dev \
-            libllvmspirvlib-18-dev
-          # TANDAAN: Pinalitan ang 'libllvmspirvlib-19-dev' ng 'libllvmspirvlib-18-dev'
+            libllvmspirvlib-18-dev clang llvm-dev
+          # TANDAAN: Idinagdag ang 'clang' at 'llvm-dev' para sa clangBasic
 
       - name: Force Install Meson >= 1.4 via Pip
         run: |
@@ -54,6 +60,8 @@ jobs:
           BUILD_VERSION: ${{ github.event.inputs.build_version }}
           BUILD_PROFILE: ${{ github.event.inputs.build_profile }}
           CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CC: clang
+          CXX: clang++
         run: |
           chmod +x build_panvk_stable.sh
           export PATH="/usr/local/bin:/usr/lib/ccache:$PATH"
