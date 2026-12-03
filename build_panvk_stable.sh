@@ -280,6 +280,20 @@ rm -rf "$BUILD"
   meson setup "$BUILD" "${OPTS[@]}" \
     --force-fallback-for=expat,libdrm,zlib \
     --wrap-mode=default
+
+  # Workaround: hindi naipapasa ng src/util ang include path ng libdrm subproject
+  LIBDRM_DIR="$(find "${SRC}/subprojects" -maxdepth 1 -type d -name 'libdrm-*' | head -n 1)"
+  if [ -n "$LIBDRM_DIR" ]; then
+    echo "libdrm subproject: $LIBDRM_DIR"
+    EXTRA="-I${LIBDRM_DIR},-I${LIBDRM_DIR}/include/drm"
+    meson configure "$BUILD" \
+      "-Dc_args=-O2,-fno-semantic-interposition,${EXTRA}" \
+      "-Dcpp_args=-O2,-fno-semantic-interposition,${EXTRA}"
+  else
+    echo "WARNING: walang libdrm-* subproject na nahanap"
+    ls "${SRC}/subprojects" || true
+  fi
+
   ninja -C "$BUILD" -j"$(nproc)" 2>&1 | tee "${WORKDIR}/cross-ninja.log"
 )
 
