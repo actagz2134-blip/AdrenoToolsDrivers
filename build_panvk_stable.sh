@@ -6,7 +6,7 @@ set -euo pipefail
 # =========================================================
 
 BUILD_VERSION="${BUILD_VERSION:-1.0}"
-NDK_VER="r29" # Kung magka-problema, subukang palitan ng "r26d"
+NDK_VER="r29" 
 SDK_VER="34"
 BASE_WORKDIR="$(pwd)"
 WORKDIR="$BASE_WORKDIR/panvk_stable_workdir"
@@ -14,6 +14,12 @@ OUT_DIR="$BASE_WORKDIR/out"
 
 mkdir -p "$WORKDIR" "$OUT_DIR"
 cd "$WORKDIR"
+
+# --- 0. Global Git Config para sa Malalaking Download ---
+git config --global http.version HTTP/1.1
+git config --global http.postBuffer 1048576000 # 1GB Buffer
+git config --global http.lowSpeedLimit 0
+git config --global http.lowSpeedTime 999999
 
 # --- 1. Pag-download ng Android NDK ---
 echo ">>> [1/6] Dini-download ang Android NDK $NDK_VER..."
@@ -25,46 +31,57 @@ fi
 export ANDROID_NDK_HOME="$WORKDIR/android-ndk-$NDK_VER"
 TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 
-# --- 2. Pag-clone ng Stable Source (may retry logic) ---
+# --- 2. Pag-clone ng Stable Source ---
 echo ">>> [2/6] Kinukuha ang pinaka-stable na source (zenithblue-oss)..."
 if [ ! -d "panvk-kbase-android" ]; then
-    git config --global http.version HTTP/1.1
-    git config --global http.postBuffer 524288000
-
-    max_retries=3
+    max_retries=5
     for i in $(seq 1 $max_retries); do
         echo "Attempt $i of $max_retries..."
         if git clone --depth 1 https://github.com/zenithblue-oss/panvk-kbase-android.git; then
             break
         else
-            echo "Clone failed. Retrying in 10 seconds..."
+            echo "Clone failed. Retrying in 15 seconds..."
             rm -rf panvk-kbase-android
-            sleep 10
+            sleep 15
         fi
         if [ $i -eq $max_retries ]; then
-            echo "ERROR: Hindi ma-clone ang repository pagkatapos ng $max_retries attempts."
+            echo "ERROR: Hindi ma-clone ang repo."
             exit 1
         fi
     done
 fi
 cd panvk-kbase-android
 
-# --- 3. Pag-fetch at pag-patch ng Mesa ---
+# --- 3. Pag-fetch at pag-patch ng Mesa (MAY RETRY LOGIC) ---
 echo ">>> [3/6] Inihahanda ang Mesa source at patches..."
-./scripts/fetch-mesa.sh
+max_retries=5
+for i in $(seq 1 $max_retries); do
+    echo "Attempt $i of $max_retries to fetch Mesa..."
+    if ./scripts/fetch-mesa.sh; then
+        break
+    else
+        echo "Fetch Mesa failed due to network. Retrying in 15 seconds..."
+        # Linisin ang partial download para hindi mag-corrupt sa susunod na try
+        rm -rf work/mesa
+        sleep 15
+    fi
+    if [ $i -eq $max_retries ]; then
+        echo "ERROR: Hindi ma-fetch ang Mesa pagkatapos ng $max_retries attempts."
+        exit 1
+    fi
+done
+
 ./scripts/apply-patches.sh --profile g610-v10-csf
 
-# --- 4. PATCH: I-disable ang X11 at i-enable ang PanVK tools ---
-echo ">>> [4/6] Pine-patch ang build-android.sh para sa Android-only build..."
-# 1. I-disable ang X11 (dahilan ng error sa wsi_common_x11)
-# 2. Idagdag ang PanVK tools (tools=panfrost, install-precomp-compiler)
-sed -i 's/-Dplatforms=android/-Dplatforms=android -Dx11=disabled -Dtools=panfrost -Dinstall-precomp-compiler=true/' ./scripts/build-android.sh
+# --- 4. Pag-clean at pag-set ng flags ---
+echo ">>> [4/6] Nililinis ang lumang build at sine-set ang PanVK flags..."
+rm -rf build/android-bionic
+export MESON_ARGS="-Dx11=disabled -Dglx=disabled -Dtools=panfrost -Dinstall-precomp-compiler=true -Dc_ld=lld -Dcpp_ld=lld"
 
-# --- 5. Pag-build gamit ang optimized flags at tamang linker ---
+# --- 5. Pag-build ---
 echo ">>> [5/6] Kinokompile ang driver (Release mode with LTO)..."
 export CFLAGS="-O3 -pipe -flto -funroll-loops -fomit-frame-pointer"
 export CXXFLAGS="$CFLAGS"
-export MESON_ARGS="-Dc_ld=lld -Dcpp_ld=lld"
 ./scripts/build-android.sh --profile g610-v10-csf
 
 # --- 6. Pag-validate at pag-package ---
