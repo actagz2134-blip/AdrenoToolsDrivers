@@ -27,8 +27,8 @@ jobs:
           sudo apt-get install -y git ninja-build patchelf unzip wget zip ccache \
             python3-mako python3-yaml python3-pip glslang-tools bison flex \
             libdrm-dev libx11-dev libxrandr-dev libwayland-dev libzstd-dev \
-            libllvmspirvlib-19-dev
-          # TANDAAN: Pinalitan ang 'libllvmspirvlib-dev' ng 'libllvmspirvlib-19-dev'
+            libllvmspirvlib-18-dev
+          # TANDAAN: Pinalitan ang 'libllvmspirvlib-19-dev' ng 'libllvmspirvlib-18-dev'
 
       - name: Force Install Meson >= 1.4 via Pip
         run: |
