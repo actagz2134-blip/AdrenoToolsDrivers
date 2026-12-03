@@ -30,6 +30,7 @@ OUT="${ROOT}/out"
 PKG="${WORKDIR}/pkg"
 
 mkdir -p "$WORKDIR" "$OUT"
+rm -f "${WORKDIR}/host-ninja.log" "${WORKDIR}/cross-ninja.log"
 
 # ----------------------- Error handler (print logs) -------------------------
 on_error() {
@@ -39,10 +40,20 @@ on_error() {
   for LOG in "${HOST_BUILD}/meson-logs/meson-log.txt" "${BUILD}/meson-logs/meson-log.txt"; do
     if [ -f "$LOG" ]; then
       echo
-      echo "=== Errors in $LOG ==="
-      grep -n -i -E "error|not found|unknown option|failed|can't|cannot" "$LOG" | tail -n 40 || true
-      echo "=== Tail of $LOG ==="
-      tail -n 60 "$LOG" || true
+      echo "=== meson errors: $LOG ==="
+      grep -n -E "ERROR|Unknown option|not found or not executable" "$LOG" | tail -n 8 || true
+    fi
+  done
+  # Pinaka-mahalaga: ninja failure, sa pinakadulo para madaling makita
+  for NLOG in "${WORKDIR}/host-ninja.log" "${WORKDIR}/cross-ninja.log"; do
+    if [ -f "$NLOG" ]; then
+      echo
+      echo "=================== NINJA FAILURE: $NLOG ==================="
+      if grep -q "FAILED:" "$NLOG"; then
+        grep -n -m1 -A25 "FAILED:" "$NLOG" | cut -c1-300 || true
+      else
+        tail -n 25 "$NLOG" | cut -c1-300 || true
+      fi
     fi
   done
   exit "$code"
@@ -150,7 +161,7 @@ if [ "$NEED_HOST" = "1" ]; then
     cd "$SRC"
     CC=clang-20 CXX=clang++-20 \
       meson setup "$HOST_BUILD" "${HOST_OPTS[@]}" --native-file "$NATIVE_FILE"
-    ninja -C "$HOST_BUILD" install
+    ninja -C "$HOST_BUILD" install 2>&1 | tee "${WORKDIR}/host-ninja.log"
   )
   mkdir -p "${HOST_PREFIX}/bin"
   # Kung hindi na-install ang mga host tool, kunin mula sa build dir
@@ -240,7 +251,7 @@ rm -rf "$BUILD"
   meson setup "$BUILD" "${OPTS[@]}" \
     --force-fallback-for=expat,libdrm,zlib \
     --wrap-mode=default
-  ninja -C "$BUILD" -j"$(nproc)"
+  ninja -C "$BUILD" -j"$(nproc)" 2>&1 | tee "${WORKDIR}/cross-ninja.log"
 )
 
 # ------------------------------ 6. Package ----------------------------------
