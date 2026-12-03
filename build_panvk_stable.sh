@@ -52,6 +52,8 @@ on_error() {
       if grep -q "FAILED:" "$NLOG"; then
         echo "--- failed target / command (pinaikli) ---"
         grep -m1 -A1 "FAILED:" "$NLOG" | cut -c1-220 || true
+        echo "--- -I flags ng failing command ---"
+        grep -m1 -A1 "FAILED:" "$NLOG" | tail -n1 | grep -o ' -I[^ ]*' | grep -E 'drm|include' | head -n 8 || echo "(walang drm -I flag)"
         echo "--- compiler output (ang totoong error) ---"
         awk '/FAILED:/{f=1;n=0} f{n++; if(n>2) print} /^\[[0-9]+\/[0-9]+\]/{if(f&&n>2) exit}' "$NLOG" \
           | grep -v "^\[" | cut -c1-200 | head -n 30 || true
@@ -282,17 +284,21 @@ rm -rf "$BUILD"
     --wrap-mode=default
 
   # Workaround: hindi naipapasa ng src/util ang include path ng libdrm subproject
-  LIBDRM_DIR="$(find "${SRC}/subprojects" -maxdepth 1 -type d -name 'libdrm-*' | head -n 1)"
-  if [ -n "$LIBDRM_DIR" ]; then
-    echo "libdrm subproject: $LIBDRM_DIR"
-    EXTRA="-I${LIBDRM_DIR},-I${LIBDRM_DIR}/include/drm"
-    meson configure "$BUILD" \
-      "-Dc_args=-O2,-fno-semantic-interposition,${EXTRA}" \
-      "-Dcpp_args=-O2,-fno-semantic-interposition,${EXTRA}"
-  else
-    echo "WARNING: walang libdrm-* subproject na nahanap"
-    ls "${SRC}/subprojects" || true
-  fi
+  # Mga header ng libdrm (arch-independent) mula sa host libdrm-dev
+  DRMINC="${WORKDIR}/drm-include"
+  rm -rf "$DRMINC"; mkdir -p "$DRMINC"
+  cp -f /usr/include/xf86drm.h /usr/include/xf86drmMode.h "$DRMINC"/ 2>/dev/null || true
+  cp -f /usr/include/libdrm/*.h "$DRMINC"/ 2>/dev/null || true
+  echo "drm headers sa ${DRMINC}: $(ls "$DRMINC" | wc -l) files"
+  [ -f "${DRMINC}/xf86drm.h" ] || { echo "ERROR: xf86drm.h wala sa host (install libdrm-dev)"; exit 1; }
+
+  EXTRA="-I${DRMINC}"
+  LIBDRM_DIR="$(find "${SRC}/subprojects" -maxdepth 1 -type d -name 'libdrm-*' 2>/dev/null | head -n 1)"
+  [ -n "$LIBDRM_DIR" ] && echo "libdrm subproject: $LIBDRM_DIR" && EXTRA="${EXTRA},-I${LIBDRM_DIR}"
+  meson configure "$BUILD" \
+    "-Dc_args=-O2,-fno-semantic-interposition,${EXTRA}" \
+    "-Dcpp_args=-O2,-fno-semantic-interposition,${EXTRA}"
+  echo "c_args ngayon:"; meson configure "$BUILD" 2>/dev/null | grep -E "^ *c_args" || true
 
   ninja -C "$BUILD" -j"$(nproc)" 2>&1 | tee "${WORKDIR}/cross-ninja.log"
 )
