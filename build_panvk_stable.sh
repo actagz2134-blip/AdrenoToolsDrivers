@@ -6,7 +6,7 @@ set -euo pipefail
 # =========================================================
 
 BUILD_VERSION="${BUILD_VERSION:-1.0}"
-NDK_VER="r29"
+NDK_VER="r29" # Kung magka-problema, subukang palitan ng "r26d"
 SDK_VER="34"
 BASE_WORKDIR="$(pwd)"
 WORKDIR="$BASE_WORKDIR/panvk_stable_workdir"
@@ -28,11 +28,9 @@ TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
 # --- 2. Pag-clone ng Stable Source (may retry logic) ---
 echo ">>> [2/6] Kinukuha ang pinaka-stable na source (zenithblue-oss)..."
 if [ ! -d "panvk-kbase-android" ]; then
-    # Mag-configure ng git para mas stable ang koneksyon
     git config --global http.version HTTP/1.1
-    git config --global http.postBuffer 524288000 # 500MB buffer
-    
-    # Subukang i-clone, ulitin hanggang 3 beses kung maputol
+    git config --global http.postBuffer 524288000
+
     max_retries=3
     for i in $(seq 1 $max_retries); do
         echo "Attempt $i of $max_retries..."
@@ -40,7 +38,7 @@ if [ ! -d "panvk-kbase-android" ]; then
             break
         else
             echo "Clone failed. Retrying in 10 seconds..."
-            rm -rf panvk-kbase-android # Linisin ang sirang download
+            rm -rf panvk-kbase-android
             sleep 10
         fi
         if [ $i -eq $max_retries ]; then
@@ -53,14 +51,15 @@ cd panvk-kbase-android
 
 # --- 3. Pag-fetch at pag-patch ng Mesa ---
 echo ">>> [3/6] Inihahanda ang Mesa source at patches..."
-# Ang fetch-mesa.sh ay gagamitin din ang na-configure na git settings
 ./scripts/fetch-mesa.sh
-./scripts/apply-patches.sh --profile g610-v10-csf 
+./scripts/apply-patches.sh --profile g610-v10-csf
 
-# --- 4. Pag-build gamit ang optimized flags ---
+# --- 4. Pag-build gamit ang optimized flags at tamang linker ---
 echo ">>> [4/6] Kinokompile ang driver (Release mode with LTO)..."
 export CFLAGS="-O3 -pipe -flto -funroll-loops -fomit-frame-pointer"
 export CXXFLAGS="$CFLAGS"
+# Idinagdag ang mga kinakailangang flag para sa PanVK
+export MESON_ARGS="-Dtools=panfrost -Dinstall-precomp-compiler=true -Dprecomp-compiler=system -Dc_ld=lld -Dcpp_ld=lld"
 ./scripts/build-android.sh --profile g610-v10-csf
 
 # --- 5. Pag-validate at pag-package ---
