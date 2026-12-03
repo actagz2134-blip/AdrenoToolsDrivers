@@ -36,49 +36,57 @@ rm -rf "$LOGDIR"; mkdir -p "$LOGDIR"
 
 # ----------------------- Error handler --------------------------------------
 on_error() {
-  local code=$?
+  local code=$? cmd="$BASH_COMMAND" line="${BASH_LINENO[0]}"
   trap - ERR
+  set +e
   echo
-  echo "############ BUILD FAILED (exit ${code}, line ${BASH_LINENO[0]}) ############"
-  for LOG in "${HOST_BUILD}/meson-logs/meson-log.txt" "${BUILD}/meson-logs/meson-log.txt"; do
-    if [ -f "$LOG" ]; then
-      echo "=== meson errors: ${LOG#${WORKDIR}/} ==="
-      grep -n -E "ERROR|Unknown option|not found or not executable" "$LOG" | tail -n 6 | cut -c1-250 || true
-    fi
-  done
-  for SLOG in "$LOGDIR"/*-setup.log; do
-    [ -f "$SLOG" ] || continue
-    echo "=== tail ${SLOG##*/} ==="
-    tail -n 12 "$SLOG" | cut -c1-250 || true
-  done
-  for NLOG in "$LOGDIR"/*-ninja.log; do
-    [ -f "$NLOG" ] || continue
-    echo "=================== NINJA: ${NLOG##*/} ==================="
-    if grep -q "FAILED:" "$NLOG"; then
+  # 1) Log ng command na pumalya (kung dumaan sa run_logged)
+  if [ -n "${LAST_LOG:-}" ] && [ -f "${LOGDIR}/${LAST_LOG}" ]; then
+    echo "=================== LOG: ${LAST_LOG} ==================="
+    if grep -q "FAILED:" "${LOGDIR}/${LAST_LOG}"; then
       echo "--- failed target ---"
-      grep -m1 "FAILED:" "$NLOG" | cut -c1-200 || true
+      grep -m1 "FAILED:" "${LOGDIR}/${LAST_LOG}" | cut -c1-200
       echo "--- compiler output (ang totoong error) ---"
-      awk '/FAILED:/{f=1;n=0} f{n++; if(n>2) print} /^\[[0-9]+\/[0-9]+\]/{if(f&&n>2) exit}' "$NLOG" \
-        | grep -v "^\[" | cut -c1-200 | head -n 30 || true
+      awk '/FAILED:/{f=1;n=0} f{n++; if(n>2) print} /^\[[0-9]+\/[0-9]+\]/{if(f&&n>2) exit}' "${LOGDIR}/${LAST_LOG}" \
+        | grep -v "^\[" | cut -c1-200 | head -n 30
     else
-      tail -n 15 "$NLOG" | cut -c1-200 || true
+      tail -n 12 "${LOGDIR}/${LAST_LOG}" | cut -c1-200
     fi
-  done
+    for ML in "${HOST_BUILD}/meson-logs/meson-log.txt" "${BUILD}/meson-logs/meson-log.txt"; do
+      if [ -f "$ML" ] && [[ "$LAST_LOG" == *setup* ]]; then
+        echo "--- meson errors: ${ML#${WORKDIR}/} ---"
+        grep -n -E "ERROR|Unknown option|not found or not executable" "$ML" | tail -n 6 | cut -c1-250
+      fi
+    done
+  fi
+  # 2) Buod, sa pinakadulo para madaling makita
+  echo
+  echo "############ BUILD FAILED ############"
+  echo "exit code : ${code}"
+  echo "sa linya  : ${line} ng build_panvk_stable.sh"
+  echo "command   : ${cmd}"
   exit "$code"
 }
 trap on_error ERR
+LAST_LOG=""
 trap 'echo "[script exit rc=$?]"' EXIT
 
 # run_logged <logfile> <command...> : patakbuhin, i-save ang output, at i-report ang rc
 run_logged() {
   local log="$1"; shift
+  LAST_LOG="$log"
   echo "+ $*"
+  trap - ERR
   set +e
   "$@" 2>&1 | tee "${LOGDIR}/${log}"
   local rc=${PIPESTATUS[0]}
   set -e
+  trap on_error ERR
   echo "[rc=${rc}] ${log}"
-  return "$rc"
+  if [ "$rc" -ne 0 ]; then
+    false   # ito ang magti-trigger ng on_error, nakaturo sa log na ito
+  fi
+  LAST_LOG=""
 }
 
 # ----------------------------- Helpers --------------------------------------
