@@ -59,6 +59,12 @@ jobs:
           git checkout --force "$FEX_REF"
           git submodule update --init --recursive
 
+          # Patch vixl disasm-aarch64.cc for Release/Windows cross-compile
+          if [[ -f External/vixl/src/aarch64/disasm-aarch64.cc ]]; then
+            sed -i 's/auto x = subst.at(key);/auto x = key;/g' External/vixl/src/aarch64/disasm-aarch64.cc
+            sed -i 's/subst\[/\/\/subst\[/g' External/vixl/src/aarch64/disasm-aarch64.cc
+          fi
+
           commit="$(git rev-parse --short HEAD)"
           out_arm64ec="/tmp/fex-arm64ec"
           out_wow64="/tmp/fex-wow64"
@@ -98,8 +104,6 @@ jobs:
             -DENABLE_LTO=OFF \
             -DBUILD_TESTS=OFF \
             -DBUILD_THUNKS=OFF \
-            -DENABLE_VIXL_DISASSEMBLER=OFF \
-            -DENABLE_VIXL_SIMULATOR=OFF \
             -DENABLE_JEMALLOC=OFF \
             -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF \
             -DMINGW_TRIPLE=arm64ec-w64-mingw32
@@ -114,8 +118,6 @@ jobs:
             -DENABLE_LTO=OFF \
             -DBUILD_TESTS=OFF \
             -DBUILD_THUNKS=OFF \
-            -DENABLE_VIXL_DISASSEMBLER=OFF \
-            -DENABLE_VIXL_SIMULATOR=OFF \
             -DENABLE_JEMALLOC=OFF \
             -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF \
             -DMINGW_TRIPLE=aarch64-w64-mingw32
