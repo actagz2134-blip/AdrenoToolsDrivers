@@ -1,1 +1,44 @@
+name: Build Turnip Gen8 (8 Elite)
 
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release Tag (hal. tu_v51)'
+        required: true
+        default: 'tu_v51_custom'
+      release_title:
+        description: 'Release Title'
+        required: true
+        default: 'Turnip Gen8 Custom Build'
+
+permissions:
+  contents: write
+
+jobs:
+  build-turnip:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Update and install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git meson ninja-build patchelf unzip curl wget build-essential python3-makoglslang-tools bison flex libwayland-dev libx11-dev libxext-dev libxrandr-dev libxshmfence-dev libxxf86vm-dev zlib1g-dev libdrm-dev
+
+      - name: Run Turnip builder script
+        run: |
+          chmod +x turnip_builder.sh
+          ./turnip_builder.sh
+
+      - name: Upload driver to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag }}
+          name: ${{ github.event.inputs.release_title }}
+          files: |
+            *.zip
+            *.adpkg.zip
+            
