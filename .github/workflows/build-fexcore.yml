@@ -98,6 +98,8 @@ jobs:
             -DENABLE_LTO=OFF \
             -DBUILD_TESTS=OFF \
             -DBUILD_THUNKS=OFF \
+            -DENABLE_VIXL_DISASSEMBLER=OFF \
+            -DENABLE_VIXL_SIMULATOR=OFF \
             -DENABLE_JEMALLOC=OFF \
             -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF \
             -DMINGW_TRIPLE=arm64ec-w64-mingw32
@@ -112,6 +114,8 @@ jobs:
             -DENABLE_LTO=OFF \
             -DBUILD_TESTS=OFF \
             -DBUILD_THUNKS=OFF \
+            -DENABLE_VIXL_DISASSEMBLER=OFF \
+            -DENABLE_VIXL_SIMULATOR=OFF \
             -DENABLE_JEMALLOC=OFF \
             -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF \
             -DMINGW_TRIPLE=aarch64-w64-mingw32
