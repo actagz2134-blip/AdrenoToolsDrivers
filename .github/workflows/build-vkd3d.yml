@@ -8,6 +8,9 @@ on:
         required: true
         default: 'v2.14.1'
 
+permissions:
+  contents: write
+
 jobs:
   build-vkd3d:
     runs-on: ubuntu-latest
@@ -18,7 +21,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git meson ninja-build glslang-tools zstd wget tar
 
-      - name: Build Optimized VKD3D ARM64EC WCP
+      - name: Build Stable VKD3D ARM64EC WCP
         env:
           VKD3D_REF: ${{ github.event.inputs.vkd3d_version }}
         run: |
@@ -29,6 +32,7 @@ jobs:
           LLVM_MINGW_VER="20241217"
           BUILD_VERSION="${VKD3D_REF#v}"
 
+          # Ultra-stable flags: Walang LTO, walang -ffast-math para zero shader corruption
           COMMON_FLAGS="-O3 -DNDEBUG -fno-math-errno -fno-semantic-interposition -fno-strict-aliasing -fno-delete-null-pointer-checks -fomit-frame-pointer -pipe"
           COMMON_LDFLAGS="-Wl,-O3,--gc-sections,--as-needed"
 
@@ -121,10 +125,16 @@ jobs:
 
           ninja -C build-win32 -j"$(nproc)" install
 
-          echo "=== Stripping DLLs & Packaging WCP ==="
+          echo "=== Verifying & Stripping DLLs ==="
+          if [[ ! -f "$out64/bin/d3d12.dll" ]] || [[ ! -f "$out32/bin/d3d12.dll" ]]; then
+            echo "Error: Missing d3d12.dll!"
+            exit 1
+          fi
+
           arm64ec-w64-mingw32-strip --strip-unneeded "$out64/bin/"*.dll
           i686-w64-mingw32-strip --strip-unneeded "$out32/bin/"*.dll
 
+          echo "=== Packaging WCP ==="
           mkdir -p "$pkgdir/system32" "$pkgdir/syswow64"
           cp "$out64/bin/"*.dll "$pkgdir/system32/"
           cp "$out32/bin/"*.dll "$pkgdir/syswow64/"
@@ -134,17 +144,25 @@ jobs:
             "type": "VKD3D",
             "versionName": "${BUILD_VERSION}-arm64ec",
             "versionCode": 1,
-            "description": "VKD3D-Proton ${BUILD_VERSION} ARM64EC optimized (${commit})",
+            "description": "VKD3D-Proton ${BUILD_VERSION} ARM64EC Stable (${commit})",
             "files": []
           }
           EOF
 
           cd "$pkgdir"
           tar -cf - system32 syswow64 profile.json | zstd -19 -o "/tmp/VKD3D-${BUILD_VERSION}-arm64ec.wcp"
+          echo "WCP_FILE=VKD3D-${BUILD_VERSION}-arm64ec.wcp" >> "$GITHUB_ENV"
 
       - name: Upload WCP Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VKD3D-${{ github.event.inputs.vkd3d_version }}-arm64ec
+          name: ${{ env.WCP_FILE }}
           path: /tmp/VKD3D-*.wcp
+
+      - name: Publish Direct Download Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: vkd3d-${{ github.event.inputs.vkd3d_version }}-${{ github.run_number }}
+          name: VKD3D ${{ github.event.inputs.vkd3d_version }} ARM64EC
+          files: /tmp/VKD3D-*.wcp
           
