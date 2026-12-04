@@ -1,1 +1,154 @@
+name: Build FEXCore 8 Elite (WCP)
 
+on:
+  workflow_dispatch:
+    inputs:
+      fex_tag:
+        description: 'Official FEX-Emu Tag (e.g., FEX-2610, FEX-2608, or main)'
+        required: true
+        default: 'FEX-2610'
+      custom_label:
+        description: 'Custom Label (default: 8elite)'
+        required: true
+        default: '8elite'
+
+permissions:
+  contents: write
+
+jobs:
+  build-fexcore:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git cmake ninja-build clang lld llvm python3 python3-setuptools zstd tar pkg-config
+
+      - name: Download Latest LLVM-MinGW (for Windows ARM64EC DLLs)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p fex_workdir/llvm-mingw
+          gh release download --repo mstorsjo/llvm-mingw --pattern "*ucrt-ubuntu-*-x86_64.tar.xz" -D fex_workdir
+          tar -xf fex_workdir/*ucrt-ubuntu-*-x86_64.tar.xz -C fex_workdir/llvm-mingw --strip-components=1
+          rm -f fex_workdir/*.tar.xz
+
+      - name: Build Optimized FEXCore ARM64EC WCP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FEX_REF: ${{ github.event.inputs.fex_tag }}
+          CUSTOM_LABEL: ${{ github.event.inputs.custom_label }}
+        run: |
+          set -euo pipefail
+
+          workdir="$(pwd)/fex_workdir"
+          export PATH="$workdir/llvm-mingw/bin:$PATH"
+
+          BASE_VER="${FEX_REF#FEX-}"
+          BUILD_VERSION="${BASE_VER}-${CUSTOM_LABEL}"
+
+          # Snapdragon 8 Elite (Oryon ARMv9/v8.6+ SVE2/DotProd/I8MM) CPU Optimization Flags
+          CPU_FLAGS="-march=armv8.6-a+fp16+dotprod+i8mm+sve2 -O3 -DNDEBUG -fno-math-errno -fno-strict-aliasing -fomit-frame-pointer -Wno-error -pipe"
+          LD_FLAGS="-Wl,-O3,--gc-sections"
+
+          cd "$workdir"
+          echo "=== Cloning FEX-Emu ($FEX_REF) ==="
+          gh repo clone FEX-Emu/FEX FEX -- --recursive
+          cd FEX
+          git checkout --force "$FEX_REF"
+          git submodule update --init --recursive
+
+          commit="$(git rev-parse --short HEAD)"
+          out_arm64ec="/tmp/fex-arm64ec"
+          out_wow64="/tmp/fex-wow64"
+          pkgdir="/tmp/fex-pkg"
+
+          # Toolchain file para sa ARM64EC (libarm64ecfex.dll)
+          cat <<EOF >"toolchain-arm64ec.cmake"
+          set(CMAKE_SYSTEM_NAME Windows)
+          set(CMAKE_SYSTEM_PROCESSOR arm64ec)
+          set(CMAKE_C_COMPILER arm64ec-w64-mingw32-gcc)
+          set(CMAKE_CXX_COMPILER arm64ec-w64-mingw32-g++)
+          set(CMAKE_AR arm64ec-w64-mingw32-ar)
+          set(CMAKE_RANLIB arm64ec-w64-mingw32-ranlib)
+          set(CMAKE_C_FLAGS_INIT "${CPU_FLAGS}")
+          set(CMAKE_CXX_FLAGS_INIT "${CPU_FLAGS}")
+          set(CMAKE_SHARED_LINKER_FLAGS_INIT "${LD_FLAGS}")
+          EOF
+
+          # Toolchain file para sa WOW64 (libwow64fex.dll)
+          cat <<EOF >"toolchain-wow64.cmake"
+          set(CMAKE_SYSTEM_NAME Windows)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+          set(CMAKE_C_COMPILER aarch64-w64-mingw32-gcc)
+          set(CMAKE_CXX_COMPILER aarch64-w64-mingw32-g++)
+          set(CMAKE_AR aarch64-w64-mingw32-ar)
+          set(CMAKE_RANLIB aarch64-w64-mingw32-ranlib)
+          set(CMAKE_C_FLAGS_INIT "${CPU_FLAGS}")
+          set(CMAKE_CXX_FLAGS_INIT "${CPU_FLAGS}")
+          set(CMAKE_SHARED_LINKER_FLAGS_INIT "${LD_FLAGS}")
+          EOF
+
+          echo "=== Building libarm64ecfex.dll ==="
+          cmake -B build-arm64ec -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/toolchain-arm64ec.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$out_arm64ec" \
+            -DENABLE_LTO=OFF \
+            -DBUILD_TESTS=OFF \
+            -DBUILD_THUNKS=OFF \
+            -DENABLE_JEMALLOC=OFF \
+            -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF \
+            -DMINGW_TRIPLE=arm64ec-w64-mingw32
+
+          ninja -C build-arm64ec -j"$(nproc)" install
+
+          echo "=== Building libwow64fex.dll ==="
+          cmake -B build-wow64 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/toolchain-wow64.cmake" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$out_wow64" \
+            -DENABLE_LTO=OFF \
+            -DBUILD_TESTS=OFF \
+            -DBUILD_THUNKS=OFF \
+            -DENABLE_JEMALLOC=OFF \
+            -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF \
+            -DMINGW_TRIPLE=aarch64-w64-mingw32
+
+          ninja -C build-wow64 -j"$(nproc)" install
+
+          echo "=== Stripping DLLs & Packaging WCP ==="
+          mkdir -p "$pkgdir/system32"
+          cp "$out_arm64ec/bin/"*.dll "$pkgdir/system32/" 2>/dev/null || cp "$out_arm64ec/lib/"*.dll "$pkgdir/system32/"
+          cp "$out_wow64/bin/"*.dll "$pkgdir/system32/" 2>/dev/null || cp "$out_wow64/lib/"*.dll "$pkgdir/system32/"
+
+          arm64ec-w64-mingw32-strip --strip-unneeded "$pkgdir/system32/"*.dll
+
+          cat <<EOF >"$pkgdir/profile.json"
+          {
+            "type": "FEXCore",
+            "versionName": "${BUILD_VERSION}",
+            "versionCode": 1,
+            "description": "FEXCore ${BUILD_VERSION} Snapdragon 8 Elite Optimized (${commit})",
+            "files": []
+          }
+          EOF
+
+          cd "$pkgdir"
+          tar -cf - system32 profile.json | zstd -19 -o "/tmp/FEXCore-${BUILD_VERSION}.wcp"
+          echo "WCP_FILE=FEXCore-${BUILD_VERSION}.wcp" >> "$GITHUB_ENV"
+
+      - name: Upload WCP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.WCP_FILE }}
+          path: /tmp/FEXCore-*.wcp
+
+      - name: Publish Direct Download Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fexcore-${{ github.event.inputs.fex_tag }}-${{ github.event.inputs.custom_label }}-${{ github.run_number }}
+          name: FEXCore ${{ github.event.inputs.fex_tag }} (${{ github.event.inputs.custom_label }})
+          files: /tmp/FEXCore-*.wcp
+          
