@@ -23,7 +23,7 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git meson ninja-build glslang-tools zstd tar
+          sudo apt-get install -y git meson ninja-build glslang-tools mingw-w64-tools zstd tar
 
       - name: Download Latest LLVM-MinGW
         env:
@@ -70,6 +70,7 @@ jobs:
           ar = 'arm64ec-w64-mingw32-ar'
           strip = 'arm64ec-w64-mingw32-strip'
           windres = 'arm64ec-w64-mingw32-windres'
+          widl = 'arm64ec-w64-mingw32-widl'
 
           [host_machine]
           system = 'windows'
@@ -85,6 +86,7 @@ jobs:
           ar = 'i686-w64-mingw32-ar'
           strip = 'i686-w64-mingw32-strip'
           windres = 'i686-w64-mingw32-windres'
+          widl = 'i686-w64-mingw32-widl'
 
           [host_machine]
           system = 'windows'
