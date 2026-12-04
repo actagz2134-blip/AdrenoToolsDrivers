@@ -25,12 +25,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git meson ninja-build glslang-tools mingw-w64-tools zstd tar
 
-      - name: Download Matching LLVM-MinGW (20241217)
+      - name: Download Latest LLVM-MinGW
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p vkd3d_workdir/llvm-mingw
-          gh release download 20241217 --repo mstorsjo/llvm-mingw --pattern "*ucrt-ubuntu-*-x86_64.tar.xz" -D vkd3d_workdir
+          gh release download --repo mstorsjo/llvm-mingw --pattern "*ucrt-ubuntu-*-x86_64.tar.xz" -D vkd3d_workdir
           tar -xf vkd3d_workdir/*ucrt-ubuntu-*-x86_64.tar.xz -C vkd3d_workdir/llvm-mingw --strip-components=1
           rm -f vkd3d_workdir/*.tar.xz
 
@@ -49,7 +49,7 @@ jobs:
           BUILD_VERSION="${BASE_VER}-${CUSTOM_LABEL}"
 
           COMMON_C_FLAGS="-O3 -DNDEBUG -fno-math-errno -fno-strict-aliasing -fomit-frame-pointer -Wno-error -Wno-unused-command-line-argument -pipe"
-          COMMON_CPP_FLAGS="$COMMON_C_FLAGS -include exception -fpermissive"
+          COMMON_CPP_FLAGS="$COMMON_C_FLAGS -include cstdlib -include exception -fpermissive"
           COMMON_LDFLAGS="-Wl,-O3,--gc-sections"
 
           cd "$workdir"
