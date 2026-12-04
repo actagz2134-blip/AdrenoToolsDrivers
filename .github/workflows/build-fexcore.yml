@@ -48,9 +48,6 @@ jobs:
           BASE_VER="${FEX_REF#FEX-}"
           BUILD_VERSION="${BASE_VER}-${CUSTOM_LABEL}"
 
-          # Snapdragon 8 Elite safe optimization flags
-          OPT_FLAGS="-O3 -DNDEBUG -fno-math-errno -fno-strict-aliasing -fomit-frame-pointer -Wno-error"
-
           cd "$workdir"
           echo "=== Cloning FEX-Emu ($FEX_REF) ==="
           gh repo clone FEX-Emu/FEX FEX -- --recursive
@@ -75,9 +72,7 @@ jobs:
             -DBUILD_TESTING=OFF \
             -DBUILD_THUNKS=OFF \
             -DENABLE_JEMALLOC=OFF \
-            -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF \
-            -DCMAKE_C_FLAGS_RELEASE="$OPT_FLAGS" \
-            -DCMAKE_CXX_FLAGS_RELEASE="$OPT_FLAGS"
+            -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF
 
           ninja -C build-arm64ec -j"$(nproc)" install
 
@@ -93,9 +88,7 @@ jobs:
             -DBUILD_TESTING=OFF \
             -DBUILD_THUNKS=OFF \
             -DENABLE_JEMALLOC=OFF \
-            -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF \
-            -DCMAKE_C_FLAGS_RELEASE="$OPT_FLAGS" \
-            -DCMAKE_CXX_FLAGS_RELEASE="$OPT_FLAGS"
+            -DENABLE_JEMALLOC_GLIBC_ALLOC=OFF
 
           ninja -C build-wow64 -j"$(nproc)" install
 
@@ -118,7 +111,7 @@ jobs:
             "type": "FEXCore",
             "versionName": "${BUILD_VERSION}",
             "versionCode": 1,
-            "description": "FEXCore ${BUILD_VERSION} Snapdragon 8 Elite Optimized (${commit})",
+            "description": "FEXCore ${BUILD_VERSION} Snapdragon 8 Elite Stable (${commit})",
             "files": []
           }
           EOF
