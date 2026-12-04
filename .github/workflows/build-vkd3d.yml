@@ -48,8 +48,10 @@ jobs:
           BASE_VER="${VKD3D_REF#v}"
           BUILD_VERSION="${BASE_VER}-${CUSTOM_LABEL}"
 
-          COMMON_FLAGS="-O3 -DNDEBUG -fno-math-errno -fno-semantic-interposition -fno-strict-aliasing -fno-delete-null-pointer-checks -fomit-frame-pointer -pipe"
-          COMMON_LDFLAGS="-Wl,-O3,--gc-sections,--as-needed"
+          # Windows PE/DLL safe flags (walang ELF-only flags, may -Wno-error para sa modern Clang)
+          COMMON_C_FLAGS="-O3 -DNDEBUG -fno-math-errno -fno-strict-aliasing -fomit-frame-pointer -Wno-error -Wno-unused-command-line-argument -pipe"
+          COMMON_CPP_FLAGS="$COMMON_C_FLAGS -fpermissive"
+          COMMON_LDFLAGS="-Wl,-O3,--gc-sections"
 
           cd "$workdir"
           echo "=== Cloning VKD3D-Proton ($VKD3D_REF) ==="
@@ -102,13 +104,14 @@ jobs:
             --buildtype release \
             -Db_ndebug=true \
             -Db_lto=false \
+            -Dwerror=false \
             -Dstrip=true \
             -Denable_tests=false \
             -Denable_extras=false \
             -Denable_profiling=false \
             -Denable_renderdoc=false \
-            -Dc_args="$COMMON_FLAGS" \
-            -Dcpp_args="$COMMON_FLAGS" \
+            -Dc_args="$COMMON_C_FLAGS" \
+            -Dcpp_args="$COMMON_CPP_FLAGS" \
             -Dc_link_args="$COMMON_LDFLAGS" \
             -Dcpp_link_args="$COMMON_LDFLAGS"
 
@@ -121,13 +124,14 @@ jobs:
             --buildtype release \
             -Db_ndebug=true \
             -Db_lto=false \
+            -Dwerror=false \
             -Dstrip=true \
             -Denable_tests=false \
             -Denable_extras=false \
             -Denable_profiling=false \
             -Denable_renderdoc=false \
-            -Dc_args="$COMMON_FLAGS" \
-            -Dcpp_args="$COMMON_FLAGS" \
+            -Dc_args="$COMMON_C_FLAGS" \
+            -Dcpp_args="$COMMON_CPP_FLAGS" \
             -Dc_link_args="$COMMON_LDFLAGS" \
             -Dcpp_link_args="$COMMON_LDFLAGS"
 
