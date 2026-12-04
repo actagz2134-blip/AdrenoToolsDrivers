@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       vkd3d_tag:
-        description: 'Official VKD3D-Proton Git Tag (e.g., v2.14.1 or master)'
+        description: 'Huwag baguhin maliban kung ibang VKD3D version (default: v2.14.1)'
         required: true
         default: 'v2.14.1'
       custom_label:
-        description: 'Custom Label for Package Name (e.g., 8elite)'
+        description: 'Custom Label para sa pangalan ng WCP (default: 8elite)'
         required: true
         default: '8elite'
 
@@ -37,7 +37,6 @@ jobs:
           BASE_VER="${VKD3D_REF#v}"
           BUILD_VERSION="${BASE_VER}-${CUSTOM_LABEL}"
 
-          # Ultra-stable flags: Walang LTO, walang -ffast-math
           COMMON_FLAGS="-O3 -DNDEBUG -fno-math-errno -fno-semantic-interposition -fno-strict-aliasing -fno-delete-null-pointer-checks -fomit-frame-pointer -pipe"
           COMMON_LDFLAGS="-Wl,-O3,--gc-sections,--as-needed"
 
@@ -45,10 +44,7 @@ jobs:
           cd "$workdir"
 
           echo "=== Fetching Latest LLVM-MinGW Release URL ==="
-          MINGW_URL=$(curl -s https://github.com \
-
-            | jq -r '.assets[] | select(.name | test("ucrt-ubuntu-.*-x86_64\\.tar\\.xz$")) | .browser_download_url' \
-            | head -n 1)
+          MINGW_URL=$(curl -s https://github.com | jq -r '.assets[] | select(.name | test("ucrt-ubuntu-.*-x86_64\\.tar\\.xz$")) | .browser_download_url' | head -n 1)
 
           echo "Downloading: $MINGW_URL"
           curl -fL "$MINGW_URL" -o llvm-mingw.tar.xz
