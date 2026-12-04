@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       vkd3d_tag:
-        description: 'Huwag baguhin maliban kung ibang VKD3D version (default: v2.14.1)'
+        description: 'Official VKD3D-Proton Tag (default: v2.14.1)'
         required: true
         default: 'v2.14.1'
       custom_label:
@@ -23,7 +23,16 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git meson ninja-build glslang-tools zstd curl jq tar
+          sudo apt-get install -y git meson ninja-build glslang-tools zstd tar
+
+      - name: Download Latest LLVM-MinGW
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p vkd3d_workdir/llvm-mingw
+          gh release download --repo mstorsjo/llvm-mingw --pattern "*ucrt-ubuntu-*-x86_64.tar.xz" -D vkd3d_workdir
+          tar -xf vkd3d_workdir/*ucrt-ubuntu-*-x86_64.tar.xz -C vkd3d_workdir/llvm-mingw --strip-components=1
+          rm -f vkd3d_workdir/*.tar.xz
 
       - name: Build Stable VKD3D ARM64EC WCP
         env:
@@ -33,6 +42,8 @@ jobs:
           set -euo pipefail
 
           workdir="$(pwd)/vkd3d_workdir"
+          export PATH="$workdir/llvm-mingw/bin:$PATH"
+
           vkd3dsrc="https://github.com"
           BASE_VER="${VKD3D_REF#v}"
           BUILD_VERSION="${BASE_VER}-${CUSTOM_LABEL}"
@@ -40,19 +51,7 @@ jobs:
           COMMON_FLAGS="-O3 -DNDEBUG -fno-math-errno -fno-semantic-interposition -fno-strict-aliasing -fno-delete-null-pointer-checks -fomit-frame-pointer -pipe"
           COMMON_LDFLAGS="-Wl,-O3,--gc-sections,--as-needed"
 
-          mkdir -p "$workdir"
           cd "$workdir"
-
-          echo "=== Fetching Latest LLVM-MinGW Release URL ==="
-          MINGW_URL=$(curl -s https://github.com | jq -r '.assets[] | select(.name | test("ucrt-ubuntu-.*-x86_64\\.tar\\.xz$")) | .browser_download_url' | head -n 1)
-
-          echo "Downloading: $MINGW_URL"
-          curl -fL "$MINGW_URL" -o llvm-mingw.tar.xz
-          mkdir -p llvm-mingw
-          tar -xf llvm-mingw.tar.xz -C llvm-mingw --strip-components=1
-          rm -f llvm-mingw.tar.xz
-          export PATH="$workdir/llvm-mingw/bin:$PATH"
-
           echo "=== Cloning VKD3D-Proton ($VKD3D_REF) ==="
           git clone --recursive "$vkd3dsrc" vkd3d-proton
           cd vkd3d-proton
