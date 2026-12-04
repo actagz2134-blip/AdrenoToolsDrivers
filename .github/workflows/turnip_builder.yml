@@ -3,14 +3,26 @@ name: Build Turnip Gen8 (8 Elite)
 on:
   workflow_dispatch:
     inputs:
-      release_tag:
-        description: 'Release Tag (hal. tu_v51)'
+      build_version:
+        description: 'Build Version (hal. 51)'
         required: true
-        default: 'tu_v51_custom'
+        default: '51'
       release_title:
         description: 'Release Title'
         required: true
-        default: 'Turnip Gen8 Custom Build'
+        default: 'Turnip v51_ 8 elite lang mas maganda'
+      mesa_ref:
+        description: 'Optional: Mesa commit/tag (iwanang blangko para sa latest turnip/gen8)'
+        required: false
+        default: ''
+      build_noconform:
+        description: 'Build 8elite-noconform? (1 = Oo, 0 = Hindi)'
+        required: true
+        default: '0'
+      build_compat:
+        description: 'Build 8elite-compat? (1 = Oo, 0 = Hindi)'
+        required: true
+        default: '0'
 
 permissions:
   contents: write
@@ -23,22 +35,33 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Update and install dependencies
+      - name: Install required packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y git meson ninja-build patchelf unzip curl wget build-essential python3-makoglslang-tools bison flex libwayland-dev libx11-dev libxext-dev libxrandr-dev libxshmfence-dev libxxf86vm-dev zlib1g-dev libdrm-dev
+          sudo apt-get install -y git meson ninja-build patchelf unzip curl python3-pip flex bison zip glslang-tools glslang-dev
 
-      - name: Run Turnip builder script
+      - name: Build Turnip Gen8 Driver
+        env:
+          BUILD_VERSION: ${{ github.event.inputs.build_version }}
+          MESA_REF: ${{ github.event.inputs.mesa_ref }}
+          BUILD_NOCONFORM: ${{ github.event.inputs.build_noconform }}
+          BUILD_COMPAT: ${{ github.event.inputs.build_compat }}
         run: |
           chmod +x turnip_builder.sh
           ./turnip_builder.sh
 
-      - name: Upload driver to GitHub Release
+      - name: Release "turnip"
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.release_tag }}
+          tag_name: tu_v${{ github.event.inputs.build_version }}
           name: ${{ github.event.inputs.release_title }}
-          files: |
-            *.zip
-            *.adpkg.zip
-            
+          body: |
+            Mainline Turnip Vulkan V${{ github.event.inputs.build_version }}
+            Built from: https://github.com/whitebelyash/mesa-unified (turnip/gen8 branch).
+
+            Supported GPUs:
+            * Adreno 8XX Family: 840, 830, 829, 825, 810
+            * Adreno 7XX Family: any GPU supported by upstream Turnip
+            * Adreno 6XX Family: any GPU supported by upstream Turnip
+          files: /tmp/mainline-turnip-*-V${{ github.event.inputs.build_version }}.zip
+          
