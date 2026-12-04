@@ -36,6 +36,7 @@ jobs:
 
       - name: Build Stable VKD3D ARM64EC WCP
         env:
+          GH_TOKEN: ${{ github.token }}
           VKD3D_REF: ${{ github.event.inputs.vkd3d_tag }}
           CUSTOM_LABEL: ${{ github.event.inputs.custom_label }}
         run: |
@@ -44,8 +45,6 @@ jobs:
           workdir="$(pwd)/vkd3d_workdir"
           export PATH="$workdir/llvm-mingw/bin:$PATH"
 
-          REPO_OWNER="HansKristian-Work"
-          REPO_NAME="vkd3d-proton"
           BASE_VER="${VKD3D_REF#v}"
           BUILD_VERSION="${BASE_VER}-${CUSTOM_LABEL}"
 
@@ -54,7 +53,7 @@ jobs:
 
           cd "$workdir"
           echo "=== Cloning VKD3D-Proton ($VKD3D_REF) ==="
-          git clone --recursive "https://github.com{REPO_OWNER}/${REPO_NAME}.git" vkd3d-proton
+          gh repo clone HansKristian-Work/vkd3d-proton vkd3d-proton -- --recursive
           cd vkd3d-proton
           git checkout --force "$VKD3D_REF"
           git submodule update --init --recursive
