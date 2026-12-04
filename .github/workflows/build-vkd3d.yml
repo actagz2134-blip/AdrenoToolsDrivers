@@ -44,7 +44,8 @@ jobs:
           workdir="$(pwd)/vkd3d_workdir"
           export PATH="$workdir/llvm-mingw/bin:$PATH"
 
-          vkd3dsrc="https://github.com"
+          REPO_OWNER="HansKristian-Work"
+          REPO_NAME="vkd3d-proton"
           BASE_VER="${VKD3D_REF#v}"
           BUILD_VERSION="${BASE_VER}-${CUSTOM_LABEL}"
 
@@ -53,7 +54,7 @@ jobs:
 
           cd "$workdir"
           echo "=== Cloning VKD3D-Proton ($VKD3D_REF) ==="
-          git clone --recursive "$vkd3dsrc" vkd3d-proton
+          git clone --recursive "https://github.com{REPO_OWNER}/${REPO_NAME}.git" vkd3d-proton
           cd vkd3d-proton
           git checkout --force "$VKD3D_REF"
           git submodule update --init --recursive
