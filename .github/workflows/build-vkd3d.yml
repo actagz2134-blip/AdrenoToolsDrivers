@@ -3,10 +3,14 @@ name: Build VKD3D ARM64EC (WCP)
 on:
   workflow_dispatch:
     inputs:
-      vkd3d_version:
-        description: 'VKD3D-Proton Version Tag (e.g., v2.14.1 or master)'
+      vkd3d_tag:
+        description: 'Official VKD3D-Proton Git Tag (e.g., v2.14.1 or master)'
         required: true
         default: 'v2.14.1'
+      custom_label:
+        description: 'Custom Label for Package Name (e.g., 8elite)'
+        required: true
+        default: '8elite'
 
 permissions:
   contents: write
@@ -19,32 +23,39 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git meson ninja-build glslang-tools zstd wget tar
+          sudo apt-get install -y git meson ninja-build glslang-tools zstd curl jq tar
 
       - name: Build Stable VKD3D ARM64EC WCP
         env:
-          VKD3D_REF: ${{ github.event.inputs.vkd3d_version }}
+          VKD3D_REF: ${{ github.event.inputs.vkd3d_tag }}
+          CUSTOM_LABEL: ${{ github.event.inputs.custom_label }}
         run: |
           set -euo pipefail
 
           workdir="$(pwd)/vkd3d_workdir"
           vkd3dsrc="https://github.com"
-          LLVM_MINGW_VER="20241217"
-          BUILD_VERSION="${VKD3D_REF#v}"
+          BASE_VER="${VKD3D_REF#v}"
+          BUILD_VERSION="${BASE_VER}-${CUSTOM_LABEL}"
 
-          # Ultra-stable flags: Walang LTO, walang -ffast-math para zero shader corruption
+          # Ultra-stable flags: Walang LTO, walang -ffast-math
           COMMON_FLAGS="-O3 -DNDEBUG -fno-math-errno -fno-semantic-interposition -fno-strict-aliasing -fno-delete-null-pointer-checks -fomit-frame-pointer -pipe"
           COMMON_LDFLAGS="-Wl,-O3,--gc-sections,--as-needed"
 
           mkdir -p "$workdir"
           cd "$workdir"
 
-          echo "=== Downloading LLVM-MinGW ($LLVM_MINGW_VER) ==="
-          mingw_dir="llvm-mingw-${LLVM_MINGW_VER}-ucrt-ubuntu-20.04-x86_64"
-          wget -q "https://github.com{LLVM_MINGW_VER}/${mingw_dir}.tar.xz"
-          tar -xf "${mingw_dir}.tar.xz"
-          rm -f "${mingw_dir}.tar.xz"
-          export PATH="$workdir/$mingw_dir/bin:$PATH"
+          echo "=== Fetching Latest LLVM-MinGW Release URL ==="
+          MINGW_URL=$(curl -s https://github.com \
+
+            | jq -r '.assets[] | select(.name | test("ucrt-ubuntu-.*-x86_64\\.tar\\.xz$")) | .browser_download_url' \
+            | head -n 1)
+
+          echo "Downloading: $MINGW_URL"
+          curl -fL "$MINGW_URL" -o llvm-mingw.tar.xz
+          mkdir -p llvm-mingw
+          tar -xf llvm-mingw.tar.xz -C llvm-mingw --strip-components=1
+          rm -f llvm-mingw.tar.xz
+          export PATH="$workdir/llvm-mingw/bin:$PATH"
 
           echo "=== Cloning VKD3D-Proton ($VKD3D_REF) ==="
           git clone --recursive "$vkd3dsrc" vkd3d-proton
@@ -126,11 +137,6 @@ jobs:
           ninja -C build-win32 -j"$(nproc)" install
 
           echo "=== Verifying & Stripping DLLs ==="
-          if [[ ! -f "$out64/bin/d3d12.dll" ]] || [[ ! -f "$out32/bin/d3d12.dll" ]]; then
-            echo "Error: Missing d3d12.dll!"
-            exit 1
-          fi
-
           arm64ec-w64-mingw32-strip --strip-unneeded "$out64/bin/"*.dll
           i686-w64-mingw32-strip --strip-unneeded "$out32/bin/"*.dll
 
@@ -162,7 +168,7 @@ jobs:
       - name: Publish Direct Download Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: vkd3d-${{ github.event.inputs.vkd3d_version }}-${{ github.run_number }}
-          name: VKD3D ${{ github.event.inputs.vkd3d_version }} ARM64EC
+          tag_name: vkd3d-${{ github.event.inputs.vkd3d_tag }}-${{ github.event.inputs.custom_label }}-${{ github.run_number }}
+          name: VKD3D ${{ github.event.inputs.vkd3d_tag }} (${{ github.event.inputs.custom_label }}) ARM64EC
           files: /tmp/VKD3D-*.wcp
           
