@@ -1,53 +1,51 @@
-name: Build WOWBox64 8 Elite (WCP)
+#!/bin/bash
+set -e
 
-on:
-  workflow_dispatch:
-    inputs:
-      box64_tag:
-        description: 'Official Box64 Tag or Branch (e.g., v0.4.4 or main)'
-        required: true
-        default: 'v0.4.4'
-      custom_label:
-        description: 'Custom Label para sa pangalan ng WCP'
-        required: true
-        default: '8elite'
+BOX64_REPO="https://github.com/ptitSeb/box64.git"
+BOX64_DIR="box64"
+BUILD_DIR="build"
+OUTPUT_DIR="/tmp"
+PACKAGE_NAME="WOWBox64-${BOX64_REF}-${CUSTOM_LABEL}.wcp"
 
-permissions:
-  contents: write
+echo "🚀 Starting WOWBox64 build..."
+echo "   - Box64 Ref: ${BOX64_REF}"
+echo "   - Custom Label: ${CUSTOM_LABEL}"
 
-jobs:
-  build-wowbox64:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+rm -rf "${BOX64_DIR}"
+git clone --depth 1 --branch "${BOX64_REF}" "${BOX64_REPO}" "${BOX64_DIR}"
 
-      - name: Install Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y git cmake ninja-build python3 zstd tar curl lld clang
+cd "${BOX64_DIR}"
+rm -rf "${BUILD_DIR}"
+mkdir -p "${BUILD_DIR}"
+cd "${BUILD_DIR}"
 
-      - name: Run Optimized WOWBox64 Build Script
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BOX64_REF: ${{ github.event.inputs.box64_tag }}
-          CUSTOM_LABEL: ${{ github.event.inputs.custom_label }}
-        run: |
-          chmod +x build_wowbox64.sh
-          # Limitahan ang parallel jobs para sa RAM safety
-          export CMAKE_BUILD_PARALLEL_LEVEL=2
-          ./build_wowbox64.sh
+echo "⚙️ Configuring CMake..."
+cmake .. \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DARM_DYNAREC=ON \
+  -DWOW64=ON \
+  -DNOOX64=ON \
+  -DCI=ON \
+  -DCMAKE_C_COMPILER=clang \
+  -DCMAKE_CXX_COMPILER=clang++ \
+  -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld"
 
-      - name: Upload WCP Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: WOWBox64-${{ github.event.inputs.box64_tag }}-${{ github.event.inputs.custom_label }}
-          path: /tmp/WOWBox64-*.wcp
-          if-no-files-found: error
+echo "🔨 Building with Ninja..."
+ninja -j1
 
-      - name: Publish Direct Download Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: wowbox64-${{ github.event.inputs.box64_tag }}-${{ github.event.inputs.custom_label }}-${{ github.run_number }}
-          name: WOWBox64 ${{ github.event.inputs.box64_tag }} (${{ github.event.inputs.custom_label }})
-          files: /tmp/WOWBox64-*.wcp
+echo "📦 Packaging .wcp file..."
+cd ../..
+WOWBOX64_DLL=$(find "${BOX64_DIR}/${BUILD_DIR}" -name "wowbox64.dll" | head -n 1)
+if [ -z "${WOWBOX64_DLL}" ]; then
+    echo "❌ Error: wowbox64.dll not found!"
+    exit 1
+fi
+
+rm -rf /tmp/wcp_stage
+mkdir -p /tmp/wcp_stage
+cp "${WOWBOX64_DLL}" /tmp/wcp_stage/
+
+cd /tmp/wcp_stage
+tar --zstd -cf "${OUTPUT_DIR}/${PACKAGE_NAME}" .
+
+echo "✅ Build successful! Package created at: ${OUTPUT_DIR}/${PACKAGE_NAME}"
