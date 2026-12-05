@@ -1,83 +1,99 @@
-name: Build Mali PanVK Driver (Stable)
+name: Build WOWBox64 8 Elite (WCP)
 
 on:
   workflow_dispatch:
     inputs:
-      build_version:
-        description: 'Driver Version (e.g., 1.0)'
+      box64_tag:
+        description: 'Official Box64 Tag or Branch'
         required: true
-        default: '1.0'
-      build_profile:
-        description: 'Build Profile (g610-v10-csf for Dimensity 9000)'
+        default: 'v0.4.4'
+      custom_label:
+        description: 'Custom Label'
         required: true
-        default: 'g610-v10-csf'
+        default: '8elite'
+
+permissions:
+  contents: write
 
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 360
-
+  build-wowbox64:
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Configure Git for Large Repositories
-        run: |
-          git config --global http.version HTTP/1.1
-          git config --global http.postBuffer 1048576000
-          git config --global http.lowSpeedLimit 0
-          git config --global http.lowSpeedTime 999999
-
-      - name: Install Build Dependencies
+      - name: Install Dependencies (ARM64 Cross-Compiler)
         run: |
           sudo apt-get update
-          sudo apt-get install -y git ninja-build patchelf unzip wget zip ccache \
-            python3-mako python3-yaml python3-pip glslang-tools bison flex \
-            libdrm-dev libx11-dev libxext-dev libxfixes-dev libxrandr-dev \
-            libx11-xcb-dev libxcb-shm0-dev libxcb-dri3-dev libxcb-present-dev \
-            libxshmfence-dev libxxf86vm-dev libwayland-dev libzstd-dev \
-            libllvmspirvlib-20-dev libclang-20-dev llvm-20-dev clang-20 libclc-20-dev \
-            lld-20
-          
-          # I-set ang lld-20 bilang default linker
-          sudo update-alternatives --install /usr/bin/ld ld /usr/bin/ld.lld-20 100
-          sudo update-alternatives --set ld /usr/bin/ld.lld-20
+          sudo apt-get install -y git cmake ninja-build python3 zstd tar curl \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-      - name: Force Install Meson >= 1.4 via Pip
-        run: |
-          python3 -m pip install --upgrade pip
-          sudo python3 -m pip install --break-system-packages --quiet "meson>=1.4"
-          which meson
-          meson --version
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1.2
-        with:
-          key: ${{ runner.os }}-panvk-${{ github.event.inputs.build_profile }}
-          max-size: 2G
-
-      - name: Cache PanVK Workdir (NDK & Mesa)
-        uses: actions/cache@v4
-        with:
-          path: panvk_stable_workdir
-          key: ${{ runner.os }}-panvk-workdir-v1
-
-      - name: Run PanVK Stable Build Script
+      - name: Build WOWBox64 (Inline Script)
         env:
-          BUILD_VERSION: ${{ github.event.inputs.build_version }}
-          BUILD_PROFILE: ${{ github.event.inputs.build_profile }}
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CC: clang-20
-          CXX: clang++-20
-          LD: ld.lld-20
+          BOX64_REF: ${{ github.event.inputs.box64_tag }}
+          CUSTOM_LABEL: ${{ github.event.inputs.custom_label }}
         run: |
-          chmod +x build_panvk_stable.sh
-          export PATH="/usr/local/bin:/usr/lib/ccache:$PATH"
-          ./build_panvk_stable.sh
-
-      - name: Upload Compiled Driver ZIP
+          set -e
+          BOX64_REPO="https://github.com/ptitSeb/box64.git"
+          PACKAGE_NAME="WOWBox64-${BOX64_REF}-${CUSTOM_LABEL}.wcp"
+          
+          echo "🚀 Cloning Box64 (${BOX64_REF})..."
+          git clone --depth 1 --branch "${BOX64_REF}" "${BOX64_REPO}" box64
+          
+          echo "⚙️ Creating ARM64 Toolchain File..."
+          cat > toolchain.cmake << 'EOF'
+          set(CMAKE_SYSTEM_NAME Linux)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+          set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
+          set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
+          set(CMAKE_ASM_COMPILER aarch64-linux-gnu-gcc)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+          EOF
+          
+          echo "⚙️ Configuring CMake for Snapdragon 8 Elite..."
+          cd box64
+          mkdir -p build && cd build
+          
+          # KEY FIX: -Wno-error=discarded-qualifiers para hindi maging error ang warning
+          # SD8EG5=1 activates Snapdragon 8 Elite specific optimizations
+          cmake .. -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=../toolchain.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DARM_DYNAREC=ON \
+            -DWOW64=ON \
+            -DSD8EG5=1 \
+            -DNOOX64=ON \
+            -DCMAKE_C_FLAGS="-O3 -march=armv8.4-a+dotprod -Wno-error=discarded-qualifiers" \
+            -DCMAKE_CXX_FLAGS="-O3 -march=armv8.4-a+dotprod -Wno-error=discarded-qualifiers"
+            
+          echo "🔨 Building with Ninja..."
+          ninja -j 2
+          
+          echo "📦 Packaging .wcp file..."
+          WOWBOX64_DLL=$(find . -name "wowbox64.dll" -o -name "libwowbox64.dll" | head -n 1)
+          
+          if [ -z "${WOWBOX64_DLL}" ]; then
+              echo "❌ Error: wowbox64.dll not found!"
+              exit 1
+          fi
+          
+          mkdir -p /tmp/wcp_stage
+          cp "${WOWBOX64_DLL}" /tmp/wcp_stage/
+          cd /tmp/wcp_stage
+          tar --zstd -cf "/tmp/${PACKAGE_NAME}" .
+          
+      - name: Upload WCP Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mali-PanVK-Driver-v${{ github.event.inputs.build_version }}-${{ github.event.inputs.build_profile }}
-          path: out/*.zip
-          retention-days: 7
+          name: WOWBox64-${{ github.event.inputs.box64_tag }}-${{ github.event.inputs.custom_label }}
+          path: /tmp/WOWBox64-*.wcp
+          if-no-files-found: error
+
+      - name: Publish Direct Download Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: wowbox64-${{ github.event.inputs.box64_tag }}-${{ github.event.inputs.custom_label }}-${{ github.run_number }}
+          name: WOWBox64 ${{ github.event.inputs.box64_tag }} (${{ github.event.inputs.custom_label }})
+          files: /tmp/WOWBox64-*.wcp
