@@ -11,22 +11,18 @@ on:
 jobs:
   build-wowbox64:
     runs-on: ubuntu-latest
+    container:
+      image: mstorsjo/llvm-mingw:latest
 
     steps:
-      - name: Install Dependencies
+      - name: Install Build Tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build git curl xz-utils
-
-      - name: Setup LLVM-MinGW (20261117 Release)
-        run: |
-          curl -fL "https://github.com" -o llvm-mingw.tar.xz
-          tar -xf llvm-mingw.tar.xz
-          mv llvm-mingw-* "$HOME/llvm-mingw"
-          echo "$HOME/llvm-mingw/bin" >> "$GITHUB_PATH"
+          apt-get update
+          apt-get install -y cmake ninja-build git xz-utils
 
       - name: Clone Box64 Source
         run: |
+          git config --global --add safe.directory '*'
           git clone --depth=1 https://github.com
 
       - name: Configure & Build WOWBox64 for Snapdragon 8 Elite
