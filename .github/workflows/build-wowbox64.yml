@@ -25,7 +25,8 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git cmake ninja-build python3 zstd tar curl lld clang
+          sudo apt-get install -y git cmake ninja-build python3 zstd tar curl \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
 
       - name: Run Optimized WOWBox64 Build Script
         env:
