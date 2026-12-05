@@ -8,7 +8,7 @@ on:
         required: true
         default: 'v0.4.4'
       custom_label:
-        description: 'Custom Label para sa pangalan ng WCP (default: 8elite)'
+        description: 'Custom Label para sa pangalan ng WCP'
         required: true
         default: '8elite'
 
@@ -25,7 +25,7 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git cmake ninja-build python3 zstd tar curl
+          sudo apt-get install -y git cmake ninja-build python3 zstd tar curl lld clang
 
       - name: Run Optimized WOWBox64 Build Script
         env:
@@ -34,13 +34,16 @@ jobs:
           CUSTOM_LABEL: ${{ github.event.inputs.custom_label }}
         run: |
           chmod +x build_wowbox64.sh
+          # Limit parallelism to avoid RAM OOM on standard GitHub runners
+          export CMAKE_BUILD_PARALLEL_LEVEL=4
           ./build_wowbox64.sh
 
       - name: Upload WCP Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WOWBox64-${{ github.event.inputs.box64_tag }}-${{ github.event.inputs.custom_label }}.wcp
+          name: WOWBox64-${{ github.event.inputs.box64_tag }}-${{ github.event.inputs.custom_label }}
           path: /tmp/WOWBox64-*.wcp
+          if-no-files-found: error
 
       - name: Publish Direct Download Release
         uses: softprops/action-gh-release@v2
@@ -48,4 +51,3 @@ jobs:
           tag_name: wowbox64-${{ github.event.inputs.box64_tag }}-${{ github.event.inputs.custom_label }}-${{ github.run_number }}
           name: WOWBox64 ${{ github.event.inputs.box64_tag }} (${{ github.event.inputs.custom_label }})
           files: /tmp/WOWBox64-*.wcp
-          
