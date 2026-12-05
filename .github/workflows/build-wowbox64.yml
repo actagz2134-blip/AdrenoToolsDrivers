@@ -20,10 +20,11 @@ jobs:
           apt-get update
           apt-get install -y cmake ninja-build git xz-utils
 
-      - name: Clone Box64 Source
-        run: |
-          git config --global --add safe.directory '*'
-          git clone --depth=1 https://github.com
+      - name: Checkout Box64 Source
+        uses: actions/checkout@v4
+        with:
+          repository: ptitSeb/box64
+          path: box64
 
       - name: Configure & Build WOWBox64 for Snapdragon 8 Elite
         run: |
