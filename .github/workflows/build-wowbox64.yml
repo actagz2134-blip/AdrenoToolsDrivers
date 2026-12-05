@@ -26,28 +26,62 @@ jobs:
           repository: ptitSeb/box64
           path: box64
 
+      - name: Diagnose (show failing lines)
+        run: |
+          cd box64
+          echo "=== CMakeLists.txt 420-435 ==="
+          sed -n '420,435p' CMakeLists.txt
+          echo "=== LibcChecks.cmake 85-105 ==="
+          sed -n '85,105p' cmake/LibcChecks.cmake
+          echo "=== WOW64 mentions ==="
+          grep -n "WOW64" CMakeLists.txt | head -30
+
+      - name: Skip glibc-only LibcChecks (not valid for WOW64/Windows)
+        run: |
+          cd box64
+          # Alisin ang include ng LibcChecks (glibc obstack test)
+          sed -i -E 's|^([[:space:]]*include\(.*LibcChecks.*\))|# \1|' CMakeLists.txt
+          # Backup: gawing warning ang FATAL_ERROR kung sakaling tumakbo pa rin
+          sed -i 's/FATAL_ERROR "Unknown struct obstack layout!"/WARNING "Unknown struct obstack layout!"/' cmake/LibcChecks.cmake || true
+          grep -n "LibcChecks" CMakeLists.txt || true
+
+      - name: Create Toolchain File
+        run: |
+          cat > $GITHUB_WORKSPACE/toolchain-aarch64-mingw.cmake <<'EOF'
+          set(CMAKE_SYSTEM_NAME Windows)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+          set(CMAKE_C_COMPILER   aarch64-w64-mingw32-clang)
+          set(CMAKE_CXX_COMPILER aarch64-w64-mingw32-clang++)
+          set(CMAKE_ASM_COMPILER aarch64-w64-mingw32-clang)
+          set(CMAKE_RC_COMPILER  aarch64-w64-mingw32-windres)
+          set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+          EOF
+
       - name: Configure & Build WOWBox64 for Snapdragon 8 Elite
         run: |
-          mkdir -p box64/build && cd box64/build
+          cd box64
+          rm -rf build && mkdir build && cd build
 
           cmake .. -G Ninja \
-            -DCMAKE_SYSTEM_NAME=Windows \
-            -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
-            -DCMAKE_C_COMPILER=aarch64-w64-mingw32-clang \
-            -DCMAKE_CXX_COMPILER=aarch64-w64-mingw32-clang++ \
-            -DCMAKE_ASM_COMPILER=aarch64-w64-mingw32-clang \
+            -DCMAKE_TOOLCHAIN_FILE=$GITHUB_WORKSPACE/toolchain-aarch64-mingw.cmake \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS="-O3 -march=armv8.6-a+fp16+dotprod+i8mm -DNDEBUG" \
+            -DCMAKE_CXX_FLAGS="-O3 -march=armv8.6-a+fp16+dotprod+i8mm -DNDEBUG" \
             -DWOW64=ON \
             -DARM_DYNAREC=ON \
             -DBOX32=OFF
 
           ninja -j$(nproc)
 
+      - name: Find DLL
+        run: |
+          find box64/build -name "*.dll" -print
+
       - name: Package into Winlator .wcp Format
         run: |
           mkdir -p pkg/system32
-          cp box64/build/wowbox64.dll pkg/system32/
+          DLL=$(find box64/build -name "wowbox64.dll" | head -n1)
+          cp "$DLL" pkg/system32/wowbox64.dll
           cat > pkg/profile.json <<EOF
           {
             "type": "Box64",
@@ -55,7 +89,7 @@ jobs:
             "versionCode": 1,
             "description": "WOWBox64 for Snapdragon 8 Elite",
             "files": [
-              {"source": "system32/wowbox64.dll", "target": "${system32}/wowbox64.dll"}
+              {"source": "system32/wowbox64.dll", "target": "\${system32}/wowbox64.dll"}
             ]
           }
           EOF
