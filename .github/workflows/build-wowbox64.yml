@@ -16,13 +16,11 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build git curl xz-utils jq python3
+          sudo apt-get install -y cmake ninja-build git curl xz-utils
 
-      - name: Setup LLVM-MinGW (Auto Latest Release)
+      - name: Setup LLVM-MinGW (20261117 Release)
         run: |
-          LLVM_URL=$(curl -s https://github.com | jq -r '.assets[] | select(.name | test("ucrt-ubuntu-22.04-x86_64.tar.xz$")) | .browser_download_url' | head -n 1)
-          echo "Downloading: $LLVM_URL"
-          curl -fL "$LLVM_URL" -o llvm-mingw.tar.xz
+          curl -fL "https://github.com" -o llvm-mingw.tar.xz
           tar -xf llvm-mingw.tar.xz
           mv llvm-mingw-* "$HOME/llvm-mingw"
           echo "$HOME/llvm-mingw/bin" >> "$GITHUB_PATH"
