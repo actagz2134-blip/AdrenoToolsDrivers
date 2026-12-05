@@ -22,22 +22,74 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Dependencies
+      - name: Install Dependencies (ARM64 Cross-Compiler)
         run: |
           sudo apt-get update
           sudo apt-get install -y git cmake ninja-build python3 zstd tar curl \
-            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu
 
-      - name: Run Optimized WOWBox64 Build Script
+      - name: Build WOWBox64 (Inline Script)
         env:
-          GH_TOKEN: ${{ github.token }}
           BOX64_REF: ${{ github.event.inputs.box64_tag }}
           CUSTOM_LABEL: ${{ github.event.inputs.custom_label }}
         run: |
-          chmod +x build_wowbox64.sh
-          export CMAKE_BUILD_PARALLEL_LEVEL=2
-          ./build_wowbox64.sh
-
+          set -e
+          BOX64_REPO="https://github.com/ptitSeb/box64.git"
+          PACKAGE_NAME="WOWBox64-${BOX64_REF}-${CUSTOM_LABEL}.wcp"
+          
+          echo "🚀 Cloning Box64 (${BOX64_REF})..."
+          git clone --depth 1 --branch "${BOX64_REF}" "${BOX64_REPO}" box64
+          
+          echo "⚙️ Creating ARM64 Toolchain File (Fixes ASM Error)..."
+          # Ginagawa nito ang toolchain file para sa cross-compilation
+          cat > toolchain.cmake << 'EOF'
+          set(CMAKE_SYSTEM_NAME Linux)
+          set(CMAKE_SYSTEM_PROCESSOR aarch64)
+          
+          # Compilers
+          set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
+          set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
+          
+          # CRITICAL FIX: Assembler path para hindi mag-error sa ASM files
+          set(CMAKE_ASM_COMPILER aarch64-linux-gnu-gcc)
+          
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+          set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+          EOF
+          
+          echo "⚙️ Configuring CMake for Snapdragon 8 Elite..."
+          cd box64
+          mkdir -p build && cd build
+          
+          # SD8EG5=1 activates Snapdragon 8 Elite specific optimizations
+          # -O3 and -march=armv8.4-a+dotprod ensures maximum performance on Oryon cores
+          cmake .. -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE=../toolchain.cmake \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DARM_DYNAREC=ON \
+            -DWOW64=ON \
+            -DSD8EG5=1 \
+            -DNOOX64=ON \
+            -DCMAKE_C_FLAGS="-O3 -march=armv8.4-a+dotprod" \
+            -DCMAKE_CXX_FLAGS="-O3 -march=armv8.4-a+dotprod"
+            
+          echo "🔨 Building with Ninja..."
+          ninja -j 2
+          
+          echo "📦 Packaging .wcp file..."
+          WOWBOX64_DLL=$(find . -name "wowbox64.dll" -o -name "libwowbox64.dll" | head -n 1)
+          
+          if [ -z "${WOWBOX64_DLL}" ]; then
+              echo "❌ Error: wowbox64.dll not found!"
+              exit 1
+          fi
+          
+          mkdir -p /tmp/wcp_stage
+          cp "${WOWBOX64_DLL}" /tmp/wcp_stage/
+          cd /tmp/wcp_stage
+          tar --zstd -cf "/tmp/${PACKAGE_NAME}" .
+          
       - name: Upload WCP Artifact
         uses: actions/upload-artifact@v4
         with:
