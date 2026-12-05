@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       box64_tag:
-        description: 'Official Box64 Tag or Branch (e.g., v0.4.4 or main)'
+        description: 'Official Box64 Tag or Branch'
         required: true
         default: 'v0.4.4'
       custom_label:
-        description: 'Custom Label para sa pangalan ng WCP'
+        description: 'Custom Label'
         required: true
         default: '8elite'
 
@@ -34,7 +34,6 @@ jobs:
           CUSTOM_LABEL: ${{ github.event.inputs.custom_label }}
         run: |
           chmod +x build_wowbox64.sh
-          # Limitahan ang parallel jobs para sa RAM safety
           export CMAKE_BUILD_PARALLEL_LEVEL=2
           ./build_wowbox64.sh
 
