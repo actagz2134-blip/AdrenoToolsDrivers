@@ -34,8 +34,8 @@ jobs:
           CUSTOM_LABEL: ${{ github.event.inputs.custom_label }}
         run: |
           chmod +x build_wowbox64.sh
-          # Limit parallelism to avoid RAM OOM on standard GitHub runners
-          export CMAKE_BUILD_PARALLEL_LEVEL=4
+          # Limitahan ang parallel jobs para sa RAM safety
+          export CMAKE_BUILD_PARALLEL_LEVEL=2
           ./build_wowbox64.sh
 
       - name: Upload WCP Artifact
