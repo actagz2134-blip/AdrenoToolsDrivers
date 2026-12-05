@@ -11,7 +11,6 @@
     git clone --depth 1 --branch "${BOX64_REF}" "${BOX64_REPO}" box64
 
     echo "🔧 Patching source code to fix const warning..."
-    # Ito ang mag-aayos sa error sa line 948
     sed -i 's/char\* p = strchr(disas/const char* p = strchr(disas/' box64/src/dynarec/dynarec_native_functions.c
 
     echo "⚙️ Creating ARM64 Toolchain File..."
@@ -30,17 +29,7 @@
     cd box64
     mkdir -p build && cd build
 
-    # Ang --compile-no-warning-as-error ay mag-override sa anumang -Werror setting sa loob ng CMakeLists.txt
-    cmake .. -G Ninja \
-      -DCMAKE_TOOLCHAIN_FILE=../toolchain.cmake \
-      -DCMAKE_BUILD_TYPE=Release \
-      -DARM_DYNAREC=ON \
-      -DWOW64=ON \
-      -DSD8EG5=1 \
-      -DNOOX64=ON \
-      -DCMAKE_C_FLAGS="-O3 -march=armv8.4-a+dotprod" \
-      -DCMAKE_CXX_FLAGS="-O3 -march=armv8.4-a+dotprod" \
-      --compile-no-warning-as-error
+    cmake .. -G Ninja -DCMAKE_TOOLCHAIN_FILE=../toolchain.cmake -DCMAKE_BUILD_TYPE=Release -DARM_DYNAREC=ON -DWOW64=ON -DSD8EG5=1 -DNOOX64=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=OFF -DCMAKE_C_FLAGS="-O3 -march=armv8.4-a+dotprod -Wno-error -Wno-error=discarded-qualifiers" -DCMAKE_CXX_FLAGS="-O3 -march=armv8.4-a+dotprod -Wno-error -Wno-error=discarded-qualifiers"
 
     echo "🔨 Building with Ninja..."
     ninja -j 2
@@ -49,8 +38,8 @@
     WOWBOX64_DLL=$(find . -name "wowbox64.dll" -o -name "libwowbox64.dll" | head -n 1)
 
     if [ -z "${WOWBOX64_DLL}" ]; then
-        echo "❌ Error: wowbox64.dll not found!"
-        exit 1
+      echo "❌ Error: wowbox64.dll not found!"
+      exit 1
     fi
 
     mkdir -p /tmp/wcp_stage
