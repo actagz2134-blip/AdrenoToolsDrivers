@@ -18,7 +18,7 @@ jobs:
       - name: Install Build Tools
         run: |
           apt-get update
-          apt-get install -y cmake ninja-build make git xz-utils zip
+          apt-get install -y cmake ninja-build make git xz-utils zip libc6-dev
 
       - name: Checkout Box64 Source
         uses: actions/checkout@v4
@@ -36,14 +36,17 @@ jobs:
           echo "=== WOW64 mentions ==="
           grep -n "WOW64" CMakeLists.txt | head -30
 
-      - name: Skip glibc-only LibcChecks (not valid for WOW64/Windows)
+      - name: Skip glibc-only LibcChecks
         run: |
           cd box64
-          # Alisin ang include ng LibcChecks (glibc obstack test)
           sed -i -E 's|^([[:space:]]*include\(.*LibcChecks.*\))|# \1|' CMakeLists.txt
-          # Backup: gawing warning ang FATAL_ERROR kung sakaling tumakbo pa rin
           sed -i 's/FATAL_ERROR "Unknown struct obstack layout!"/WARNING "Unknown struct obstack layout!"/' cmake/LibcChecks.cmake || true
           grep -n "LibcChecks" CMakeLists.txt || true
+
+      - name: Provide elf.h for mingw
+        run: |
+          mkdir -p $GITHUB_WORKSPACE/compat
+          cp /usr/include/elf.h $GITHUB_WORKSPACE/compat/
 
       - name: Create Toolchain File
         run: |
@@ -65,8 +68,8 @@ jobs:
           cmake .. -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=$GITHUB_WORKSPACE/toolchain-aarch64-mingw.cmake \
             -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_FLAGS="-O3 -march=armv8.6-a+fp16+dotprod+i8mm -DNDEBUG" \
-            -DCMAKE_CXX_FLAGS="-O3 -march=armv8.6-a+fp16+dotprod+i8mm -DNDEBUG" \
+            -DCMAKE_C_FLAGS="-O3 -march=armv8.6-a+fp16+dotprod+i8mm -DNDEBUG -I$GITHUB_WORKSPACE/compat" \
+            -DCMAKE_CXX_FLAGS="-O3 -march=armv8.6-a+fp16+dotprod+i8mm -DNDEBUG -I$GITHUB_WORKSPACE/compat" \
             -DWOW64=ON \
             -DARM_DYNAREC=ON \
             -DBOX32=OFF
