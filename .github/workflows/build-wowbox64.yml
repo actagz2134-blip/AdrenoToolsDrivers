@@ -16,15 +16,14 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build git curl xz-utils jq python3
+          sudo apt-get install -y cmake ninja-build git curl xz-utils python3
 
       - name: Setup LLVM-MinGW (ARM64EC / WoW64 Toolchain)
         run: |
-          LLVM_VER="20250920"
-          curl -L "https://github.com{LLVM_VER}/llvm-mingw-${LLVM_VER}-ucrt-ubuntu-22.04-x86_64.tar.xz" -o llvm-mingw.tar.xz
+          curl -fL "https://github.com" -o llvm-mingw.tar.xz
           tar -xf llvm-mingw.tar.xz
-          mv llvm-mingw-* $HOME/llvm-mingw
-          echo "$HOME/llvm-mingw/bin" >> $GITHUB_PATH
+          mv llvm-mingw-* "$HOME/llvm-mingw"
+          echo "$HOME/llvm-mingw/bin" >> "$GITHUB_PATH"
 
       - name: Clone Box64 Source
         run: |
@@ -33,17 +32,14 @@ jobs:
       - name: Configure & Build WOWBox64 for Snapdragon 8 Elite
         run: |
           mkdir -p box64/build && cd box64/build
-          
-          # Snapdragon 8 Elite (Oryon ARMv9) Optimization Flags
-          OPT_FLAGS="-O3 -march=armv9-a+simd+fp16+dotprod+i8mm -mtune=cortex-x4 -DNDEBUG"
 
           cmake .. -G Ninja \
             -DCMAKE_SYSTEM_NAME=Windows \
             -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
             -DCMAKE_C_COMPILER=aarch64-w64-mingw32-gcc \
             -DCMAKE_CXX_COMPILER=aarch64-w64-mingw32-g++ \
-            -DCMAKE_C_FLAGS="${OPT_FLAGS}" \
-            -DCMAKE_CXX_FLAGS="${OPT_FLAGS}" \
+            -DCMAKE_C_FLAGS="-O3 -march=armv9-a+simd+fp16+dotprod+i8mm -mtune=cortex-x4 -DNDEBUG" \
+            -DCMAKE_CXX_FLAGS="-O3 -march=armv9-a+simd+fp16+dotprod+i8mm -mtune=cortex-x4 -DNDEBUG" \
             -DWOW64=ON \
             -DNOOX64=ON \
             -DARM_DYNAREC=ON \
@@ -57,7 +53,6 @@ jobs:
         run: |
           mkdir -p wcp_pkg/system32
 
-          # Copy compiled wowbox64.dll into system32
           DLL_PATH=$(find box64/build -name "wowbox64.dll" | head -n 1)
           if [ -z "$DLL_PATH" ]; then
             echo "Error: wowbox64.dll not found!"
@@ -66,23 +61,22 @@ jobs:
           cp "$DLL_PATH" wcp_pkg/system32/wowbox64.dll
           aarch64-w64-mingw32-strip --strip-unneeded wcp_pkg/system32/wowbox64.dll
 
-          # Create profile.json with exact WOWBox64 type for Winlator Ludashi
-          cat <<EOF > wcp_pkg/profile.json
+          cat << 'EOF' > wcp_pkg/profile.json
           {
             "type": "WOWBox64",
-            "versionName": "${{ github.event.inputs.version_tag }}",
+            "versionName": "VERSION_PLACEHOLDER",
             "versionCode": 0,
             "description": "Custom WOWBox64 optimized for Snapdragon 8 Elite (ARMv9 + i8mm/dotprod)",
             "files": [
               {
                 "source": "system32/wowbox64.dll",
-                "target": "\${system32}/wowbox64.dll"
+                "target": "${system32}/wowbox64.dll"
               }
             ]
           }
           EOF
+          sed -i "s/VERSION_PLACEHOLDER/${{ github.event.inputs.version_tag }}/g" wcp_pkg/profile.json
 
-          # Compress as .wcp (tar.xz) from root directory
           cd wcp_pkg
           tar -cJf "../WOWBox64-${{ github.event.inputs.version_tag }}.wcp" .
 
