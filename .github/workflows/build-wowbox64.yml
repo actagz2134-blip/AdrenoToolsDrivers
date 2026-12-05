@@ -18,7 +18,7 @@ jobs:
       - name: Install Build Tools
         run: |
           apt-get update
-          apt-get install -y cmake ninja-build git xz-utils
+          apt-get install -y cmake ninja-build make git xz-utils
 
       - name: Checkout Box64 Source
         uses: actions/checkout@v4
@@ -30,21 +30,16 @@ jobs:
         run: |
           mkdir -p box64/build && cd box64/build
 
-          cmake .. -G Ninja \
-            -DCMAKE_SYSTEM_NAME=Windows \
-            -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+          cmake .. \
             -DCMAKE_C_COMPILER=aarch64-w64-mingw32-gcc \
-            -DCMAKE_CXX_COMPILER=aarch64-w64-mingw32-g++ \
             -DCMAKE_C_FLAGS="-O3 -march=armv9-a+simd+fp16+dotprod+i8mm -mtune=cortex-x4 -DNDEBUG" \
-            -DCMAKE_CXX_FLAGS="-O3 -march=armv9-a+simd+fp16+dotprod+i8mm -mtune=cortex-x4 -DNDEBUG" \
             -DWOW64=ON \
             -DNOOX64=ON \
             -DARM_DYNAREC=ON \
-            -DARM64=ON \
             -DBAD_SIGNAL=ON \
-            -DSAVE_MEM=OFF
+            -DCMAKE_BUILD_TYPE=Release
 
-          ninja -j$(nproc)
+          make -j$(nproc) wowbox64
 
       - name: Package into Winlator .wcp Format
         run: |
