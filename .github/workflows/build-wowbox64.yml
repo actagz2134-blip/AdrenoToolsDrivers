@@ -18,7 +18,7 @@ jobs:
       - name: Install Build Tools
         run: |
           apt-get update
-          apt-get install -y cmake ninja-build make git xz-utils
+          apt-get install -y cmake ninja-build make git xz-utils zip
 
       - name: Checkout Box64 Source
         uses: actions/checkout@v4
@@ -30,50 +30,39 @@ jobs:
         run: |
           mkdir -p box64/build && cd box64/build
 
-          cmake .. \
-            -DCMAKE_C_COMPILER=aarch64-w64-mingw32-gcc \
-            -DCMAKE_C_FLAGS="-O3 -march=armv9-a+simd+fp16+dotprod+i8mm -mtune=cortex-x4 -DNDEBUG" \
+          cmake .. -G Ninja \
+            -DCMAKE_SYSTEM_NAME=Windows \
+            -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+            -DCMAKE_C_COMPILER=aarch64-w64-mingw32-clang \
+            -DCMAKE_CXX_COMPILER=aarch64-w64-mingw32-clang++ \
+            -DCMAKE_ASM_COMPILER=aarch64-w64-mingw32-clang \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS="-O3 -march=armv8.6-a+fp16+dotprod+i8mm -DNDEBUG" \
             -DWOW64=ON \
-            -DNOOX64=ON \
             -DARM_DYNAREC=ON \
-            -DBAD_SIGNAL=ON \
-            -DCMAKE_BUILD_TYPE=Release
+            -DBOX32=OFF
 
-          make -j$(nproc) wowbox64
+          ninja -j$(nproc)
 
       - name: Package into Winlator .wcp Format
         run: |
-          mkdir -p wcp_pkg/system32
-
-          DLL_PATH=$(find box64/build -name "wowbox64.dll" | head -n 1)
-          if [ -z "$DLL_PATH" ]; then
-            echo "Error: wowbox64.dll not found!"
-            exit 1
-          fi
-          cp "$DLL_PATH" wcp_pkg/system32/wowbox64.dll
-          aarch64-w64-mingw32-strip --strip-unneeded wcp_pkg/system32/wowbox64.dll
-
-          cat << 'EOF' > wcp_pkg/profile.json
+          mkdir -p pkg/system32
+          cp box64/build/wowbox64.dll pkg/system32/
+          cat > pkg/profile.json <<EOF
           {
-            "type": "WOWBox64",
-            "versionName": "VERSION_PLACEHOLDER",
-            "versionCode": 0,
-            "description": "Custom WOWBox64 optimized for Snapdragon 8 Elite (ARMv9 + i8mm/dotprod)",
+            "type": "Box64",
+            "versionName": "${{ github.event.inputs.version_tag }}",
+            "versionCode": 1,
+            "description": "WOWBox64 for Snapdragon 8 Elite",
             "files": [
-              {
-                "source": "system32/wowbox64.dll",
-                "target": "${system32}/wowbox64.dll"
-              }
+              {"source": "system32/wowbox64.dll", "target": "${system32}/wowbox64.dll"}
             ]
           }
           EOF
-          sed -i "s/VERSION_PLACEHOLDER/${{ github.event.inputs.version_tag }}/g" wcp_pkg/profile.json
-
-          cd wcp_pkg
-          tar -cJf "../WOWBox64-${{ github.event.inputs.version_tag }}.wcp" .
+          cd pkg && tar -cJf ../${{ github.event.inputs.version_tag }}.wcp *
 
       - name: Upload WCP Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WOWBox64-${{ github.event.inputs.version_tag }}
-          path: WOWBox64-${{ github.event.inputs.version_tag }}.wcp
+          name: wowbox64-${{ github.event.inputs.version_tag }}
+          path: "*.wcp"
