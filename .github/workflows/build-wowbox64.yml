@@ -40,10 +40,6 @@ jobs:
           echo "🚀 Cloning Box64 (${BOX64_REF})..."
           git clone --depth 1 --branch "${BOX64_REF}" "${BOX64_REPO}" box64
 
-          echo "🔧 Removing -Werror to prevent warnings from failing the build..."
-          # Alisin ang -Werror sa lahat ng CMakeLists.txt files
-          find box64 -name "CMakeLists.txt" -exec sed -i 's/-Werror//g' {} \;
-
           echo "⚙️ Creating ARM64 Toolchain File..."
           cat > toolchain.cmake << 'EOF'
           set(CMAKE_SYSTEM_NAME Linux)
@@ -61,6 +57,7 @@ jobs:
           mkdir -p build && cd build
 
           # SD8EG5=1 activates Snapdragon 8 Elite specific optimizations
+          # -Wno-error at -Wno-error=discarded-qualifiers overrides the strict -Werror
           cmake .. -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=../toolchain.cmake \
             -DCMAKE_BUILD_TYPE=Release \
@@ -68,8 +65,8 @@ jobs:
             -DWOW64=ON \
             -DSD8EG5=1 \
             -DNOOX64=ON \
-            -DCMAKE_C_FLAGS="-O3 -march=armv8.4-a+dotprod" \
-            -DCMAKE_CXX_FLAGS="-O3 -march=armv8.4-a+dotprod"
+            -DCMAKE_C_FLAGS="-O3 -march=armv8.4-a+dotprod -Wno-error -Wno-error=discarded-qualifiers" \
+            -DCMAKE_CXX_FLAGS="-O3 -march=armv8.4-a+dotprod -Wno-error -Wno-error=discarded-qualifiers"
 
           echo "🔨 Building with Ninja..."
           ninja -j 2
