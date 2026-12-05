@@ -26,25 +26,34 @@ jobs:
           repository: ptitSeb/box64
           path: box64
 
-      - name: Locate WOW64 sources (diagnostic)
+      - name: Diagnose 1 - Find WOW64 sources
         run: |
           cd box64
-          echo "=== Files/folders with 'wow' in name ==="
-          find . -iname "*wow*" -not -path "./.git/*" | head -40
+          echo "=== Branch / commit ==="
+          git log -1 --oneline
+          echo "=== Files/folders with wow in name ==="
+          find . -iname "*wow*" -not -path "./.git/*" | head -30
           echo "=== WOW64 in CMake files ==="
-          grep -rn "WOW64" --include=CMakeLists.txt --include=*.cmake . | head -40
-          echo "=== WOW64 in workflows ==="
-          grep -rln "wow" .github 2>/dev/null | head -20
+          grep -rn "WOW64" --include=CMakeLists.txt --include=*.cmake . | head -30
           echo "=== Top-level folders ==="
           ls
 
-      - name: Show Box64 official WOW64 workflow (if any)
+      - name: Diagnose 2 - Official WOW64 workflow
         run: |
           cd box64
-          for f in $(grep -rli "wowbox64\|WOW64" .github 2>/dev/null | head -3); do
+          echo "=== Workflows mentioning wow ==="
+          grep -rli "wow" .github 2>/dev/null | head -10
+          for f in $(grep -rli "wowbox64\|WOW64" .github 2>/dev/null | head -2); do
             echo "=========== $f ==========="
             cat "$f"
           done
+
+      - name: Skip glibc-only LibcChecks
+        run: |
+          cd box64
+          sed -i -E 's|^([[:space:]]*include\(.*LibcChecks.*\))|# \1|' CMakeLists.txt
+          sed -i 's/FATAL_ERROR "Unknown struct obstack layout!"/WARNING "Unknown struct obstack layout!"/' cmake/LibcChecks.cmake || true
+          grep -n "LibcChecks" CMakeLists.txt || true
 
       - name: Create Toolchain File
         run: |
@@ -61,7 +70,6 @@ jobs:
         run: |
           cd box64
 
-          # Gamitin ang hiwalay na wowbox64 folder kung meron
           if [ -f wowbox64/CMakeLists.txt ]; then
             SRC=$PWD/wowbox64
             echo "Using dedicated wowbox64 folder"
@@ -87,7 +95,7 @@ jobs:
           ninja -k 0 -j$(nproc) > build.log 2>&1 || FAIL=1
 
           echo "=== UNIQUE ERRORS ==="
-          grep -E "error:" build.log | sort | uniq -c | sort -rn | head -40
+          grep -E "error:" build.log | sed -E 's|/__w/[^ ]*/box64/||g' | sort | uniq -c | sort -rn | head -40
 
           if [ "$FAIL" = "1" ]; then
             echo "=== BUILD FAILED ==="
