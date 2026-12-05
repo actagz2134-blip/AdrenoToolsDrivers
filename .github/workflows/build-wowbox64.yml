@@ -26,28 +26,6 @@ jobs:
           repository: ptitSeb/box64
           path: box64
 
-      - name: Diagnose 1 - Find WOW64 sources
-        run: |
-          cd box64
-          echo "=== Branch / commit ==="
-          git log -1 --oneline
-          echo "=== Files/folders with wow in name ==="
-          find . -iname "*wow*" -not -path "./.git/*" | head -30
-          echo "=== WOW64 in CMake files ==="
-          grep -rn "WOW64" --include=CMakeLists.txt --include=*.cmake . | head -30
-          echo "=== Top-level folders ==="
-          ls
-
-      - name: Diagnose 2 - Official WOW64 workflow
-        run: |
-          cd box64
-          echo "=== Workflows mentioning wow ==="
-          grep -rli "wow" .github 2>/dev/null | head -10
-          for f in $(grep -rli "wowbox64\|WOW64" .github 2>/dev/null | head -2); do
-            echo "=========== $f ==========="
-            cat "$f"
-          done
-
       - name: Skip glibc-only LibcChecks
         run: |
           cd box64
@@ -69,18 +47,9 @@ jobs:
       - name: Configure & Build WOWBox64 for Snapdragon 8 Elite
         run: |
           cd box64
-
-          if [ -f wowbox64/CMakeLists.txt ]; then
-            SRC=$PWD/wowbox64
-            echo "Using dedicated wowbox64 folder"
-          else
-            SRC=$PWD
-            echo "No wowbox64 folder; using repo root"
-          fi
-
           rm -rf build && mkdir build && cd build
 
-          cmake "$SRC" -G Ninja \
+          cmake .. -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=$GITHUB_WORKSPACE/toolchain-aarch64-mingw.cmake \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_FLAGS="-O3 -march=armv8.6-a+fp16+dotprod+i8mm -DNDEBUG" \
@@ -88,28 +57,35 @@ jobs:
             -DARM_DYNAREC=ON \
             -DBOX32=OFF
 
-          echo "=== AVAILABLE TARGETS ==="
-          ninja -t targets all | grep -v "\.obj" | head -30
+          echo "=== WOWBOX64 TARGET INFO ==="
+          ninja -t query wowbox64 | head -30
 
           FAIL=0
-          ninja -k 0 -j$(nproc) > build.log 2>&1 || FAIL=1
+          ninja -k 0 -j$(nproc) wowbox64 > build.log 2>&1 || FAIL=1
+
+          echo "=== LAST 15 LINES OF BUILD LOG ==="
+          tail -15 build.log | cut -c1-220
 
           echo "=== UNIQUE ERRORS ==="
-          grep -E "error:" build.log | sed -E 's|/__w/[^ ]*/box64/||g' | sort | uniq -c | sort -rn | head -40
+          grep -E "error:" build.log | sed -E 's|/__w/[^ ]*/box64/||g' | sort | uniq -c | sort -rn | head -30
+
+          echo "=== DLL FILES FOUND ==="
+          find . -name "*.dll" -print
 
           if [ "$FAIL" = "1" ]; then
             echo "=== BUILD FAILED ==="
             exit 1
           fi
 
-      - name: Find DLL
-        run: |
-          find box64/build -name "*.dll" -print
-
       - name: Package into Winlator .wcp Format
         run: |
           mkdir -p pkg/system32
-          DLL=$(find box64/build -name "wowbox64.dll" | head -n1)
+          DLL=$(find box64/build -iname "*wow*.dll" | head -n1)
+          if [ -z "$DLL" ]; then
+            echo "Walang wowbox64 DLL na nahanap"
+            exit 1
+          fi
+          echo "Using: $DLL"
           cp "$DLL" pkg/system32/wowbox64.dll
           cat > pkg/profile.json <<EOF
           {
