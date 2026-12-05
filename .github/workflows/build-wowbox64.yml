@@ -30,6 +30,7 @@
     cd box64
     mkdir -p build && cd build
 
+    # Ang --compile-no-warning-as-error ay mag-override sa anumang -Werror setting sa loob ng CMakeLists.txt
     cmake .. -G Ninja \
       -DCMAKE_TOOLCHAIN_FILE=../toolchain.cmake \
       -DCMAKE_BUILD_TYPE=Release \
@@ -37,8 +38,9 @@
       -DWOW64=ON \
       -DSD8EG5=1 \
       -DNOOX64=ON \
-      -DCMAKE_C_FLAGS="-O3 -march=armv8.4-a+dotprod -Wno-error -Wno-error=discarded-qualifiers" \
-      -DCMAKE_CXX_FLAGS="-O3 -march=armv8.4-a+dotprod -Wno-error -Wno-error=discarded-qualifiers"
+      -DCMAKE_C_FLAGS="-O3 -march=armv8.4-a+dotprod" \
+      -DCMAKE_CXX_FLAGS="-O3 -march=armv8.4-a+dotprod" \
+      --compile-no-warning-as-error
 
     echo "🔨 Building with Ninja..."
     ninja -j 2
