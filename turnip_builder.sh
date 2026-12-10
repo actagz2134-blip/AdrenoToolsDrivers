@@ -4,6 +4,18 @@ set -euo pipefail
 # ============================================================
 # Turnip Gen8 (Adreno 830 / Snapdragon 8 Elite) — OPTIMIZED
 # LTO is DISABLED (Mesa requirement).
+#
+# Mga variant (i-set sa 1 para i-build):
+#   BUILD_NOLRZ=1        -> TU_DEBUG=nolrz           (unahin ito para sa shadow box)
+#   BUILD_NOLRZ_FC=1     -> TU_DEBUG=nolrz,nolrzfc
+#   BUILD_NOUBWC=1       -> TU_DEBUG=noubwc
+#   BUILD_SYSMEM=1       -> TU_DEBUG=sysmem
+#   BUILD_NOCONFORM=1    -> TU_DEBUG=noconform
+#   BUILD_COMPAT=1       -> TU_DEBUG=sysmem,noconform,noubwc
+#   BUILD_CUSTOM="a,b"   -> sarili mong TU_DEBUG flags
+#
+# Ang 8elite-clean ay laging nabubuo at gumagana pa rin ang
+# TU_DEBUG env var. Sa mga variant, naka-bake na ang flags.
 # ============================================================
 
 green='\033[0;32m'
@@ -20,8 +32,13 @@ branch="turnip/gen8"
 
 BUILD_VERSION="${BUILD_VERSION:-dev}"
 MESA_REF="${MESA_REF:-}"
+BUILD_NOLRZ="${BUILD_NOLRZ:-0}"
+BUILD_NOLRZ_FC="${BUILD_NOLRZ_FC:-0}"
+BUILD_NOUBWC="${BUILD_NOUBWC:-0}"
+BUILD_SYSMEM="${BUILD_SYSMEM:-0}"
 BUILD_NOCONFORM="${BUILD_NOCONFORM:-0}"
 BUILD_COMPAT="${BUILD_COMPAT:-0}"
+BUILD_CUSTOM="${BUILD_CUSTOM:-}"
 
 # Safe flags. Walang LTO, walang -ffast-math.
 COMMON_FLAGS="-O3 -fno-math-errno -fno-semantic-interposition -fno-strict-aliasing -fno-delete-null-pointer-checks -fomit-frame-pointer -pipe"
@@ -37,14 +54,17 @@ run_all() {
     check_deps
     prepare_workdir
 
+    # Clean build: walang forced flags, gumagana ang TU_DEBUG env var
     build_lib_for_android 8elite-clean ""
 
-    if [[ "$BUILD_NOCONFORM" == "1" ]]; then
-        build_lib_for_android 8elite-noconform "noconform"
-    fi
-
-    if [[ "$BUILD_COMPAT" == "1" ]]; then
-        build_lib_for_android 8elite-compat "sysmem,noconform,noubwc"
+    [[ "$BUILD_NOLRZ" == "1" ]]      && build_lib_for_android 8elite-nolrz "nolrz"
+    [[ "$BUILD_NOLRZ_FC" == "1" ]]   && build_lib_for_android 8elite-nolrzfc "nolrz,nolrzfc"
+    [[ "$BUILD_NOUBWC" == "1" ]]     && build_lib_for_android 8elite-noubwc "noubwc"
+    [[ "$BUILD_SYSMEM" == "1" ]]     && build_lib_for_android 8elite-sysmem "sysmem"
+    [[ "$BUILD_NOCONFORM" == "1" ]]  && build_lib_for_android 8elite-noconform "noconform"
+    [[ "$BUILD_COMPAT" == "1" ]]     && build_lib_for_android 8elite-compat "sysmem,noconform,noubwc"
+    if [[ -n "$BUILD_CUSTOM" ]]; then
+        build_lib_for_android "8elite-custom" "$BUILD_CUSTOM"
     fi
 
     echo -e "${green}====== Done! Output zips: /tmp/mainline-turnip-*-V$BUILD_VERSION.zip ======${nocolor}"
@@ -57,7 +77,7 @@ check_deps() {
             exit 1
         fi
     done
-    pip install mako
+    pip install mako || pip install --break-system-packages mako
 }
 
 prepare_workdir() {
@@ -94,7 +114,9 @@ build_lib_for_android() {
 
     if [[ -d "$base_workdir/patches" ]]; then
         for patch in "$base_workdir"/patches/*; do
-            [[ -e "$patch" ]] && apply_patch "$patch"
+            if [[ -e "$patch" ]]; then
+                apply_patch "$patch"
+            fi
         done
     fi
 
@@ -211,12 +233,17 @@ EOF
     local commit
     commit="$(git rev-parse --short HEAD)"
 
+    local flags_note="env TU_DEBUG works"
+    if [[ -n "$forced_debug" ]]; then
+        flags_note="baked TU_DEBUG=$forced_debug"
+    fi
+
     pushd "$outdir/lib" >/dev/null
     cat <<EOF >"meta.json"
 {
   "schemaVersion": 1,
   "name": "Turnip Gen8 $name v$BUILD_VERSION",
-  "description": "Turnip Gen8 ($name) optimized stable. Mesa $mesa_ver, commit $commit",
+  "description": "Turnip Gen8 ($name) optimized stable, $flags_note. Mesa $mesa_ver, commit $commit",
   "author": "actagz2134-blip",
   "packageVersion": "1",
   "vendor": "Mesa",
@@ -225,6 +252,7 @@ EOF
   "libraryName": "libvulkan_freedreno.so"
 }
 EOF
+    rm -f "/tmp/mainline-turnip-$name-V$BUILD_VERSION.zip"
     zip -j "/tmp/mainline-turnip-$name-V$BUILD_VERSION.zip" libvulkan_freedreno.so meta.json
     popd >/dev/null
 }
